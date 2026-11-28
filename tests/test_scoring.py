@@ -1,0 +1,14 @@
+from eval.scoring import numbers_in, score
+
+
+def test_indian_and_western_number_formats():
+    assert 123456.0 in numbers_in("You spent ₹1,23,456 in total")
+    assert 98718.0 in numbers_in("Groceries: INR 98,718.00")
+    assert 23.0 in numbers_in("You save 23 months")
+
+
+def test_score_number_keyword_interrupt():
+    assert score({"expected_number": 7339.0, "tolerance": 1}, "Dining was ₹7,339.00")["pass"]
+    assert not score({"expected_number": 7339.0, "tolerance": 1}, "Dining was ₹7,500")["pass"]
+    assert score({"expected_text": ["8.65", "floating"]}, "It's 8.65% p.a., floating.")["pass"]
+    assert score({"expected_interrupt": "create_budget_rule"}, "", "create_budget_rule")["pass"]

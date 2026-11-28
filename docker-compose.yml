@@ -1,0 +1,73 @@
+# Local services. Image tags are pinned on purpose: bump them deliberately.
+# Ports bind to 127.0.0.1 only: neither Ollama nor this MLflow setup has authentication.
+#
+#   docker compose up -d ollama                 # needs an NVIDIA GPU (Windows: Docker Desktop + WSL2)
+#   docker compose exec ollama ollama pull qwen3.5:9b
+#   docker compose exec ollama ollama pull nomic-embed-text
+#   docker compose exec ollama ollama ps        # PROCESSOR column should say 100% GPU
+#
+# No NVIDIA GPU (e.g. Mac)? Install Ollama natively and don't start this service.
+# `uv run` on the host reaches either one at http://localhost:11434.
+#
+# MLflow: while building, prefer running it natively so server and client versions match:
+#   uv run mlflow server --host 127.0.0.1 --port 5000
+# or containerised:  docker compose up -d mlflow
+#
+# Whole app in containers:  docker compose --profile app run --rm app ask "..."
+name: hisaab
+
+services:
+  ollama:
+    image: ollama/ollama:0.40.19
+    ports: ["127.0.0.1:11434:11434"]
+    volumes: ["ollama-models:/root/.ollama"]
+    environment:
+      OLLAMA_NO_CLOUD: "1" # privacy: the "local" model must never be a cloud-hosted one
+      OLLAMA_CONTEXT_LENGTH: "8192"
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "2" # chat model + embedding model
+      OLLAMA_FLASH_ATTENTION: "1" # needed for the quantised KV cache below
+      OLLAMA_KV_CACHE_TYPE: "q8_0" # smaller context cache: saves VRAM on an 8 GB card
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    restart: unless-stopped
+
+  mlflow:
+    # Keep in step with the client version in uv.lock (`uv run mlflow --version`).
+    image: ghcr.io/mlflow/mlflow:v3.18.0
+    command: >
+      mlflow server --host 0.0.0.0 --port 5000
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --artifacts-destination /mlflow/artifacts --serve-artifacts
+      --allowed-hosts localhost:5000,127.0.0.1:5000,mlflow:5000
+    ports: ["127.0.0.1:5000:5000"]
+    volumes: ["mlflow-data:/mlflow"]
+    restart: unless-stopped
+
+  app:
+    profiles: ["app"]
+    build: .
+    env_file: .env
+    environment:
+      HISAAB_OLLAMA_BASE_URL: http://ollama:11434
+      HISAAB_MLFLOW_TRACKING_URI: http://mlflow:5000
+    volumes: ["./data:/app/data"]
+    depends_on:
+      ollama:
+        condition: service_healthy
+      mlflow:
+        condition: service_started
+
+volumes:
+  ollama-models:
+  mlflow-data:

@@ -1,0 +1,18 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# runtime state (contains the reversible PII vault even for synthetic data)
+data/*.db
+data/*.db-*
+data/chroma/
+mlruns/
+mlflow-data/
+mlflow.db
+mlartifacts/
+
+# never commit real statements
+data/real/
