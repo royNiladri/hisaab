@@ -14,13 +14,19 @@ steps are known in advance. Use agents only where they aren't.
 from __future__ import annotations
 
 import csv
+import json
 import re
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Literal, Protocol
 
-from hisaab.db.store import subcategory_id, taxonomy_for_prompt
+from langchain_core.exceptions import OutputParserException
+from langchain_core.runnables import Runnable
+from langchain_ollama import ChatOllama
+from pydantic import BaseModel, Field, ValidationError
+
+from hisaab.db.store import TAXONOMY, subcategory_id, taxonomy_for_prompt
 
 
 @dataclass
@@ -115,26 +121,78 @@ Rules:
 - Use the narration's merchant/payee and channel. UPI/POS food apps -> Food.
 - Person-to-person UPI with no clear purpose -> Transfers / To Friends (DR) or From Friends (CR).
 - If unsure, return Uncategorized / Needs Review with confidence below 0.5.
-Return one result per input, keyed by its id."""
+Inputs are JSON lines. Answer each with its id, a "Category/Subcategory" label and a confidence
+from 0 to 1. Return exactly one result per input."""
+
+
+LABELS: tuple[str, ...] = tuple(f"{c}/{s}" for c, subs in TAXONOMY.items() for s in subs)
+NEEDS_REVIEW = ("Uncategorized", "Needs Review")
+MIN_CONFIDENCE = 0.5  # self-reported by the model, not calibrated: a coarse filter only
+
+
+class LlmItem(BaseModel):
+    id: int
+    # one enum of valid pairs: the decoder cannot produce e.g. Food/Rent
+    label: Literal[LABELS]
+    confidence: float = Field(ge=0, le=1)
+
+
+class LlmBatch(BaseModel):
+    results: list[LlmItem]
 
 
 class OllamaCategorizer:
-    """TODO(phase-1): implement with langchain_ollama.ChatOllama + .with_structured_output().
+    """Batched categorization on the local model. Narrations are raw PII, so this
+    must only ever talk to the local Ollama.
 
-    Sketch:
-        class Item(BaseModel): id: str; category: str; subcategory: str; confidence: float
-        class Batch(BaseModel): results: list[Item]
-        llm = ChatOllama(model=settings.local_model, base_url=settings.ollama_base_url, temperature=0)
-        structured = llm.with_structured_output(Batch)
-        # send ~25 items per call: ids + narration + channel + direction
-        # validate every (category, subcategory) against TAXONOMY; invalid -> Needs Review
-    Measure it: compare against data/ground_truth/labels.csv (accuracy per category),
-    log the score to MLflow as a metric. That number goes in the blog post.
+    Failure policy:
+      * unreadable output  -> split the batch and retry; a single bad item -> Needs Review
+      * item missing       -> Needs Review
+      * Ollama unreachable -> raise. Ingestion is idempotent by file hash, so silently
+        storing "Needs Review" would be permanent: a re-run would skip the statement.
     """
 
-    def __init__(self, model: str, base_url: str, batch_size: int = 25):
-        self.model, self.base_url, self.batch_size = model, base_url, batch_size
+    def __init__(self, model: str, base_url: str, batch_size: int = 25, llm: Runnable | None = None):
+        self.batch_size = batch_size
         self.prompt = CATEGORIZE_PROMPT.format(taxonomy=taxonomy_for_prompt())
+        # `llm` is injectable so tests can pass a fake (no Ollama in CI)
+        self.llm = llm or ChatOllama(
+            model=model,
+            base_url=base_url,
+            temperature=0,
+            reasoning=False,  # no <think> text mixed into the JSON
+            num_ctx=8192,
+            num_predict=4096,  # stops a runaway generation
+        ).with_structured_output(LlmBatch, method="json_schema")
 
     def categorize(self, items: list[CatInput]) -> list[CatResult]:
-        raise NotImplementedError("phase-1: implement OllamaCategorizer")
+        out: list[CatResult] = []
+        for start in range(0, len(items), self.batch_size):
+            out.extend(self._categorize_batch(items[start : start + self.batch_size]))
+        return out
+
+    def _categorize_batch(self, batch: list[CatInput]) -> list[CatResult]:
+        # ids are positions in this batch: short, and easy for the model to echo back
+        lines = "\n".join(
+            json.dumps({"id": i, "direction": it.direction, "channel": it.channel, "narration": it.narration})
+            for i, it in enumerate(batch)
+        )
+        try:
+            reply: LlmBatch = self.llm.invoke([("system", self.prompt), ("human", lines)])
+        except (OutputParserException, ValidationError):
+            if len(batch) == 1:
+                return [CatResult(batch[0].key, *NEEDS_REVIEW, "llm", 0.0)]
+            mid = len(batch) // 2
+            return self._categorize_batch(batch[:mid]) + self._categorize_batch(batch[mid:])
+
+        by_id = {r.id: r for r in reply.results}  # match on id, never on list order
+        out = []
+        for i, it in enumerate(batch):
+            r = by_id.get(i)
+            if r is None or r.confidence < MIN_CONFIDENCE:
+                out.append(CatResult(it.key, *NEEDS_REVIEW, "llm", r.confidence if r else 0.0))
+            else:
+                # assumption - no '/' in category or subcategory
+                category, subcategory = r.label.split("/", 1)
+                out.append(CatResult(it.key, category, subcategory, "llm", r.confidence))
+        return out

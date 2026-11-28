@@ -22,6 +22,7 @@ documents (loan letter, policy, rent agreement) where the question is
 from __future__ import annotations
 
 import hashlib
+import re
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,6 +33,12 @@ from hisaab.ingest.parse_statement import parse_statement
 from hisaab.privacy.vault import Vault
 
 SENSITIVE_CATEGORIES = {"Health"}  # merchant name alone reveals something private
+# Backstop so privacy doesn't hinge on the categorizer being right: a clinic mislabelled
+# "Shopping" would otherwise reach the cloud by name. Not exhaustive.
+SENSITIVE_MERCHANT_RX = re.compile(
+    r"CLINIC|HOSPITAL|DIAGNOSTIC|PHARMA|MEDICAL|MEDICOS|CHEMIST|PATHOLOGY|PATHLAB|DENTAL|HEALTH",
+    re.IGNORECASE,
+)
 
 
 @dataclass
@@ -105,9 +112,9 @@ def ingest_statement(
         review = 0
         for t, tok, r in zip(st.txns, tokens, results, strict=True):
             if (
-                r.category in SENSITIVE_CATEGORIES
-                and t.counterparty_kind == "merchant"
+                t.counterparty_kind == "merchant"
                 and t.counterparty_raw
+                and (r.category in SENSITIVE_CATEGORIES or SENSITIVE_MERCHANT_RX.search(t.counterparty_raw))
             ):
                 tok = vault.tokenize(t.counterparty_raw, "ORG")
             review += r.subcategory == "Needs Review"

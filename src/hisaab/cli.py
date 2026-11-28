@@ -2,6 +2,7 @@
 
 hisaab init           create DBs + taxonomy + seed rules
 hisaab ingest         parse + categorize + store all statements (local only)
+hisaab score          categorizer accuracy vs ground truth, logged to MLflow
 hisaab review         list transactions needing review; teach a rule
 hisaab index-docs     build the masked RAG index (phase 4)
 hisaab ask "..."      run the agent (phase 3), with human approval for writes
@@ -57,6 +58,36 @@ def ingest(
     for r in reports:
         t.add_row(r.file, r.status, str(r.txns), str(r.needs_review))
     con.print(t)
+
+
+@app.command()
+def score() -> None:
+    """Categorizer accuracy vs ground truth (synthetic data only), logged to MLflow."""
+    import mlflow
+
+    from hisaab.ingest.evaluate import score_categorizer
+    from hisaab.observability import run_tags
+
+    s, conn, _ = _open()
+    result = score_categorizer(conn)
+    if not result.metrics["rows_scored"]:
+        con.print("[red]Nothing to score.[/] Run `hisaab ingest` first.")
+        raise typer.Exit(1)
+    t = Table("metric", "value")
+    for name, value in sorted(result.metrics.items()):
+        t.add_row(name, f"{value:.0f}" if name.startswith(("rows", "needs")) else f"{value:.1%}")
+    con.print(t)
+    wrong = Table("expected", "predicted", "count")
+    for (expected, got), n in result.confusions.most_common(10):
+        wrong.add_row(expected, got, str(n))
+    con.print(wrong)
+
+    mlflow.set_tracking_uri(s.mlflow_tracking_uri)
+    mlflow.set_experiment(s.mlflow_experiment)
+    with mlflow.start_run(run_name="categorizer"):  # context manager: ends the run even on error
+        mlflow.set_tags(run_tags(s))
+        mlflow.log_metrics(result.metrics)
+    con.print(f"[green]Logged to MLflow[/] {s.mlflow_tracking_uri}")
 
 
 @app.command()
