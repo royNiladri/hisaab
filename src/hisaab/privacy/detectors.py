@@ -31,11 +31,19 @@ class Detector:
 DETECTORS: list[Detector] = [
     Detector("EMAIL", re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+\.[A-Za-z]{2,}\b")),
     Detector("VPA", re.compile(r"\b[A-Za-z0-9.\-_]{2,64}@[A-Za-z]{2,32}\b")),
-    Detector("PAN", re.compile(r"\b[A-Z]{5}[0-9]{4}[A-Z]\b")),
-    Detector("AADHAAR", re.compile(r"\b[2-9][0-9]{3}\s?[0-9]{4}\s?[0-9]{4}\b")),
-    Detector("PHONE", re.compile(r"(?:\+91[\s\-]?)?\b[6-9][0-9]{4}[\s\-]?[0-9]{5}\b")),
-    Detector("IFSC", re.compile(r"\b[A-Z]{4}0[A-Z0-9]{6}\b")),
-    Detector("LOAN", re.compile(r"\bLN[0-9]{6,12}\b")),
+    Detector("PAN", re.compile(r"(?i)\b[A-Z]{5}[0-9]{4}[A-Z]\b")),
+    # account numbers typed in groups of four; before AADHAAR, which would take the first 12
+    Detector("ACCT", re.compile(r"\b[0-9]{4}(?:[ \-][0-9]{4}){2}[ \-][0-9]{1,4}\b")),
+    Detector("AADHAAR", re.compile(r"\b[2-9][0-9]{3}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4}\b")),
+    # explicit groupings (5-5 and 3-3-4): allowing a separator anywhere would eat dates
+    Detector(
+        "PHONE",
+        re.compile(
+            r"(?:\+91[\s\-]?)?\b(?:[6-9][0-9]{4}[\s\-]?[0-9]{5}|[6-9][0-9]{2}[\s\-][0-9]{3}[\s\-][0-9]{4})\b"
+        ),
+    ),
+    Detector("IFSC", re.compile(r"(?i)\b[A-Z]{4}0[A-Z0-9]{6}\b")),
+    Detector("LOAN", re.compile(r"(?i)\bLN[0-9]{6,12}\b")),
     Detector(
         "POLICY", re.compile(r"(?i)\bpolicy\s*(?:no|number)\b[:.\s]*([A-Z0-9][A-Z0-9/\-]{5,})"), group=1
     ),

@@ -2,20 +2,36 @@
 
 *Hisaab* (हिसाब / হিসাব): "the accounts".
 
+> [!WARNING]
+> **Beta learning project with known privacy leaks. Do NOT use it with real financial data.**
+> Use only the synthetic data in this repo. Known problems today:
+> - **Personal details in a typed question can reach the cloud model:** a first name alone, a reversed
+>   "Last, First", a name that never appeared in a statement (including family members), or an address.
+> - **Masking is pattern and lookup based.** The variants tested so far are not all the ways to write an
+>   identifier, and the egress guard shares the same detectors and name list, so it can miss the same things.
+> - **Name hiding at ingestion depends on heuristics.** Health businesses rely on the categorizer plus a
+>   keyword list; other payees rely on the parser telling people apart from merchants.
+> - **Exact amounts, dates, categories and ordinary merchant names are sent to the cloud** by design.
+> - **Local data is not encrypted.** `data/hisaab.db` holds raw names and narrations; `data/vault.db` maps
+>   tokens back to them.
+>
+> No security review has been done. Passing tests mean the tested cases passed, nothing more.
+
 A LangGraph ReAct agent that answers questions about a household's money ("where did it go
-this quarter?", "should I prepay ₹2L on the home loan?") using a cloud LLM for reasoning,
-**without the cloud ever seeing names, account numbers or identity documents.**
-PII is tokenized locally, every outbound payload is verified, and a canary-based leak test runs in CI.
+this quarter?", "should I prepay ₹2L on the home loan?") using a cloud LLM for reasoning.
+**The goal** is to do that without the cloud seeing names, account numbers or identity documents.
+**It does not fully meet that goal yet** (see the warning above). Recognised PII is tokenized locally,
+each outbound model payload is scanned first, and a canary-based leak test is part of the test suite.
 
 > All data in this repo is synthetic. The generator plants fake PII so the privacy layer has something to catch.
 
 ## What it shows
 - **ReAct agent in LangGraph**: a hand-written `StateGraph` with tool loop, human-approval interrupt and checkpointing
-- **RAG** over loan / insurance / rent documents: section chunking, local embeddings, masked-before-indexing
+- **RAG** over loan / insurance / rent documents *(in progress)*: section chunking, local embeddings, masked-before-indexing
 - **Privacy by architecture**: four masking layers, HMAC-keyed pseudonyms, a fail-closed egress guard, local fallback
 - **SQL for numbers, RAG for prose**: idempotent, balance-reconciled statement ingestion into SQLite
 - **Observability**: MLflow traces with custom `privacy.route` span attributes
-- **Evals**: golden set with exact answers from synthetic ground truth, hybrid vs local-only comparison, `leaks == 0` gate
+- **Evals** *(runner not built yet)*: golden set with exact answers from synthetic ground truth, hybrid vs local-only comparison, planted-canary leak gate
 
 ## Architecture
 ```text
@@ -32,8 +48,11 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · decisions: [docs/adr](d
 ## Results
 | Mode | Golden accuracy | Leaks | Local fallbacks | Cost / question |
 |---|---|---|---|---|
-| hybrid (Claude Haiku 5.5 + local masking) | _tbd_ | 0 | _tbd_ | _tbd_ |
-| local_only (Qwen 3.5 9B) | _tbd_ | 0 | n/a | ₹0 |
+| hybrid (Claude Haiku 5.5 + local masking) | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
+| local_only (Qwen 3.5 9B) | _tbd_ | n/a | n/a | _tbd_ |
+
+The eval runner isn't built yet. When it is, "Leaks" will count only the planted synthetic values
+found in cloud-bound payloads. Zero there does **not** mean nothing can leak.
 
 _Trace screenshot goes here._
 
@@ -50,9 +69,9 @@ uv run python scripts/generate_synthetic_data.py
 uv run pytest -q
 uv run hisaab init
 uv run hisaab ingest
-uv run hisaab index-docs
-uv run hisaab ask "If I prepay 2 lakh after the October EMI, how many months do I save?"
-uv run hisaab eval
+uv run hisaab ask "How much did we spend on dining and food delivery in August 2026?"
+# not working yet: uv run hisaab index-docs   (document search)
+# not working yet: uv run hisaab eval
 ```
 
 ## Repo map
@@ -68,5 +87,5 @@ docs/                               architecture, ADRs, learning map, blog outli
 ```
 
 ## Limits (on purpose)
-Exact amounts are sent to the model (ADR-0001). First-name-only mentions aren't matched yet.
+Exact amounts are sent to the model (ADR-0001). For the unintended gaps, see the warning at the top.
 The vault is plain SQLite (use SQLCipher for real data). There's one bank-format adapter.

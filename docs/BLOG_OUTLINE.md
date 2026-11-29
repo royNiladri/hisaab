@@ -6,6 +6,9 @@
 
 **Rule:** no employer names anywhere in the post.
 
+**Rule:** no absolute privacy claims. The second title above overstates what is built; as of phase 3, some
+typed names and addresses reach the cloud (see `JOURNAL.md`, "Leak check"). Rework it or fix the gaps first.
+
 1. **Hook (150 words).** You want a smart model on your family's money. You don't want to send it
    your landlord's PAN. Most "mask PII" tutorials mask the prompt, but in an agent the tool results are the leak.
 2. **The use case (200).** Four questions, from "where did the money go" to "should I prepay 2L".

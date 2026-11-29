@@ -1,6 +1,10 @@
 # Architecture
 
-## The problem in one sentence
+> [!WARNING]
+> This describes the **design goal**. The current code is a beta with known leaks (see "Threat model").
+> Do not use it with real financial data.
+
+## The problem in one sentence (the goal)
 
 Let a capable cloud model reason over a family's finances **without the cloud ever seeing
 who the family is, who they pay, or their account numbers**, and prove it with a test.
@@ -10,7 +14,7 @@ who the family is, who they pay, or their account numbers**, and prove it with a
 Plain-text version (renders anywhere, reusable in the blog):
 
 ```text
-  LOCAL MACHINE (trusted)                                   |  CLOUD (never sees identity)
+  LOCAL MACHINE (trusted)                                   |  CLOUD (goal: no identity)
                                                             |
   Statement PDFs -> Parser -> Categorizer -> hisaab.db      |
                       |    (rules, then           |         |
@@ -30,7 +34,7 @@ Plain-text version (renders anywhere, reusable in the blog):
                                                             |                                  |
   User <- rehydrate answer (local) <------------------------+---- final answer (tokens) -------+
 
-  MLflow traces: local, masked view only
+  MLflow traces: local, inputs and outputs withheld for `ask`
 ```
 
 Same picture as a Mermaid diagram (renders on GitHub; VS Code needs the
@@ -54,9 +58,9 @@ flowchart LR
     GW --> GUARD{"Egress guard"}
     GUARD -- "violation" --> LOCALLLM["Local LLM fallback"]
     ANS["Rehydrate answer"] --> USER(("User"))
-    MLF[("MLflow traces<br/>masked view only")]
+    MLF[("MLflow traces<br/>content withheld")]
   end
-  subgraph CLOUD["Cloud (never sees identity)"]
+  subgraph CLOUD["Cloud (goal: no identity)"]
     CLAUDE["Claude Haiku<br/>reasoning + tool choice"]
   end
   GUARD -- "clean, masked" --> CLAUDE
@@ -65,6 +69,8 @@ flowchart LR
 ```
 
 ## What crosses the boundary
+
+"No" means the design intends it and handles the cases it recognises. It is not a guarantee.
 
 | Data | Leaves the machine? | How |
 |---|---|---|
@@ -75,7 +81,7 @@ flowchart LR
 | Amounts, dates, categories | Yes | deliberate (ADR-0001): reasoning quality needs them |
 | Raw narrations, raw document text | No | never in tool outputs; documents masked before indexing |
 
-## Defense in depth (four independent layers)
+## Defense in depth (four layers)
 
 1. **Data at rest:** tools can only read `v_txn_safe`; the vector store only holds masked chunks.
 2. **Tool boundary:** every tool wrapper masks its own return value (`agent/tools.py`).
@@ -83,8 +89,10 @@ flowchart LR
 4. **Egress:** `EgressGuard` scans the exact outbound payload for canaries, vault values and
    PII-shaped strings, and **fails closed** (the step reroutes to the local model; the trace records it).
 
-A leak requires all four to fail. The leak test (`tests/test_leak.py`) checks the end-to-end
-property with planted canaries, instead of trusting any single layer.
+The layers are **not independent**. Layers 2 and 3 use the same gateway, and the guard shares its
+regex detectors and the vault. A value that none of them recognises (a name never seen before) passes
+all of them. The leak test (`tests/test_leak.py`) checks the end-to-end property with planted
+canaries, for values the system can recognise.
 
 ## The agent loop
 
@@ -116,12 +124,17 @@ only for open-ended questions where the sequence of tool calls isn't known in ad
   "lethal trifecta" (private data + untrusted content + a way to send data out).
 - **Out of scope (documented, not solved):** a malicious local machine; amounts as a
   fingerprint (a determined provider could correlate exact amounts); encrypted vault (use SQLCipher).
-- **Known gap:** first-name-only mentions ("send to Rahul") aren't matched by the gazetteer.
-  Fix: a household alias table.
+- **Known gaps (reach the cloud today):** in a typed question, a first name alone, a reversed
+  "Last, First", a name never seen in a statement (including family members) and addresses.
+  Candidate fixes: local-LLM NER on the question, and a household alias table. Neither catches everything.
+- **LangSmith** can be enabled by an env var alone and would bypass the guard, so `hisaab/__init__.py`
+  forces it off.
 
 ## Observability
 
 MLflow tracing (`mlflow.langchain.autolog()`) gives one trace per question with spans for every
-node, LLM call and tool call. Custom span attributes: `privacy.route` (cloud | local |
+node, LLM call and tool call. **All span inputs and outputs are withheld** and events dropped,
+because the graph sees the raw question and the rehydrated answer (see `observability.py`). Traces show
+structure, timing and token counts. Custom span attributes: `privacy.route` (cloud | local |
 local_fallback) and `privacy.findings`. Eval runs log `accuracy`, `leaks` (must be 0) and
 `local_fallbacks` as metrics, tagged with privacy mode, model names and git SHA.

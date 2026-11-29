@@ -87,6 +87,23 @@ Single runs of the 5 SQL golden questions plus the approval case:
 
 Reference answers: `docs/solutions/graph_reference.md`.
 
+## Leak check (after phase 3)
+
+- **`ask` traces:** 37 real traces, 487 spans: none of 366 searched strings (canaries, narrations, sensitive
+  counterparties, questions, answers) found; 0 events. The redactor's default held.
+- **LangSmith was a one-env-var bypass.** With `LANGSMITH_TRACING=true`, it reported tracing as enabled
+  (flag checked only, nothing sent). It would sit outside the egress guard. Now forced off in `hisaab/__init__.py`.
+- **Typing variants got through.** Without canaries, 11 of 22 cases would have reached the cloud unmasked, and a
+  spaced account number was only partly masked. Fixed 7 unmasked cases plus the partial one (extra whitespace in
+  names, lowercase PAN and loan number, hyphenated Aadhaar, 3-3-4 phone, spaced account).
+- **Still open, 5 cases:** first name only, reversed name, never-seen name, family member absent from
+  statements, address.
+- **Test isolation matters here.** In the first run, lowercase PAN looked blocked only because the uppercase one
+  had just been added to the vault. Canaries similarly flatter results on synthetic data.
+- **A clean leak test means "no leak of what we planted, the way we typed it".**
+- **Step limit:** one live Claude run hit `recursion_limit=12` (only 3 tool rounds). Calls weren't captured, so
+  the cause is unknown; 5 reruns took 2 rounds. Limit is now 25, with a clear message instead of a traceback.
+
 ## Privacy
 
 - **A privacy rule depended on model accuracy.** Health merchants were tokenized only if categorized `Health`.
@@ -106,7 +123,8 @@ Reference answers: `docs/solutions/graph_reference.md`.
 ## Open items
 
 - [ ] Integration test: a categorizer that always says `Shopping`, temporary DBs, health names absent from `v_txn_safe`.
-- [ ] Fix the `db/store.py` docstring: it says `hisaab.db` can be shared without the PII mapping, but it holds raw columns.
-- [ ] Phase 3: verify traces of `ask` (raw question into `mask_input`, rehydrated answer out of `finalize`). With the
-      default redactor all content is withheld; decide what to show. Then fix the "masked view" claim in `ARCHITECTURE.md`.
-- [ ] `ARCHITECTURE.md` calls the four layers independent; the tool-wrapper and graph-node layers share one gateway.
+- [x] Fixed the `db/store.py` docstring about sharing `hisaab.db`.
+- [x] `ask` traces verified; `ARCHITECTURE.md` corrected (traces, layer independence, known gaps).
+- [ ] Later: show masked content in `ask` traces instead of withholding all of it.
+- [ ] Phase 4: NER on typed questions and a household alias table, for the 5 open cases.
+- [ ] Answer the two phase 3 review questions.

@@ -52,7 +52,8 @@ class PrivacyGateway:
                 self.vault.tokenize(name, "PERSON")  # register so the gazetteer pass catches it
 
         for raw, token in self.vault.gazetteer():
-            pattern = re.compile(rf"(?<![\w]){re.escape(raw)}(?![\w])", re.IGNORECASE)
+            words = r"\s+".join(map(re.escape, raw.split()))  # tolerate double spaces and newlines
+            pattern = re.compile(rf"(?<![\w]){words}(?![\w])", re.IGNORECASE)
             out, n = pattern.subn(token, out)
             if n:
                 counts[token.split("_")[0]] += n

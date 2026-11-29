@@ -34,6 +34,11 @@ class Finding:
     preview: str  # redacted preview, safe to log: first 2 chars + length
 
 
+def _squash(v: str) -> str:
+    """Lower-case with runs of whitespace collapsed, so spacing can't hide a value."""
+    return " ".join(v.lower().split())
+
+
 def _redact(v: str) -> str:
     return f"{v[:2]}…({len(v)})"
 
@@ -47,14 +52,14 @@ class EgressGuard:
         self.detectors = detectors
 
     def scan(self, payload: str) -> list[Finding]:
-        low = payload.lower()
+        low = _squash(payload)
         found: list[Finding] = []
         for c in self.canaries:
-            if c.lower() in low:
+            if _squash(c) in low:
                 found.append(Finding("canary", _redact(c)))
         if self.vault is not None:
             for raw in self.vault.all_raw_values():
-                if len(raw) >= 4 and raw.lower() in low:
+                if len(raw) >= 4 and _squash(raw) in low:
                     found.append(Finding("vault", _redact(raw)))
         for entity, value, _s, _e in find_all(payload, self.detectors):
             found.append(Finding(f"regex:{entity}", _redact(value)))

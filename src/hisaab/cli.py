@@ -146,6 +146,11 @@ def _canaries(path: str = "data/ground_truth/facts.json") -> list[str]:
         return []
 
 
+# Graph steps, not tool calls: each tool round is 3 steps, so 25 allows about 7 rounds.
+# 12 allowed only 3, and a live run hit it.
+RECURSION_LIMIT = 25
+
+
 @app.command()
 def ask(
     question: str,
@@ -154,6 +159,7 @@ def ask(
 ) -> None:
     """Ask the agent. Writes pause for your approval."""
     from langchain_core.messages import HumanMessage
+    from langgraph.errors import GraphRecursionError
     from langgraph.types import Command
 
     from hisaab.agent.graph import build_graph
@@ -168,12 +174,16 @@ def ask(
         setup_tracing(s)
     graph = build_graph(conn, PrivacyGateway(vault), EgressGuard(vault, _canaries()), s)
 
-    cfg = {"configurable": {"thread_id": thread}, "recursion_limit": 12}
-    state = graph.invoke({"messages": [HumanMessage(question)]}, cfg)
-    while "__interrupt__" in state:
-        pending = state["__interrupt__"][0].value
-        approved = typer.confirm(f"Approve {pending}?", default=False)
-        state = graph.invoke(Command(resume={"approved": approved, "by": "cli"}), cfg)
+    cfg = {"configurable": {"thread_id": thread}, "recursion_limit": RECURSION_LIMIT}
+    try:
+        state = graph.invoke({"messages": [HumanMessage(question)]}, cfg)
+        while "__interrupt__" in state:
+            pending = state["__interrupt__"][0].value
+            approved = typer.confirm(f"Approve {pending}?", default=False)
+            state = graph.invoke(Command(resume={"approved": approved, "by": "cli"}), cfg)
+    except GraphRecursionError:
+        con.print("[yellow]Stopped: too many tool calls without an answer. Try rephrasing.[/]")
+        raise typer.Exit(1) from None
 
     # markup=False: model text may contain [brackets], which rich would treat as styling
     con.print(state["answer"], markup=False)
