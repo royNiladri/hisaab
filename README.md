@@ -34,6 +34,7 @@ each outbound model payload is scanned first, and a canary-based leak test is pa
 - **SQL for numbers, RAG for prose**: idempotent, balance-reconciled statement ingestion into SQLite
 - **Observability**: MLflow traces with custom `privacy.route` span attributes
 - **Evals**: golden set with expected answers from synthetic ground truth, hybrid vs local-only comparison, planted-canary leak gate
+- **Local web chat** (Gradio): approve or reject writes, and see the masked conversation the model works with
 
 ## Architecture
 ```text
@@ -78,7 +79,16 @@ Scores and token counts change between runs. Cost is an estimate from token coun
 the data generator. The agent's own guard is not given that list. Zero does **not** mean nothing can leak:
 for example, the home address is not on the list, is in the document index and can reach the cloud model.
 
-_Trace screenshot goes here._
+## Screenshots
+Synthetic data. The chat shows the real (fake) name, restored locally. The panel below it shows that the
+model worked with a token instead.
+
+![Local chat with the masked conversation underneath](docs/images/ui.png)
+
+The MLflow trace of that kind of question: every graph step and its timing, with inputs and outputs withheld.
+The per-call cost shown there is MLflow's own estimate.
+
+![MLflow trace with span inputs and outputs withheld](docs/images/trace.png)
 
 ## Quickstart (Windows, PowerShell)
 Prerequisites: [uv](https://docs.astral.sh/uv/), Docker Desktop (WSL2 backend on Windows) with an NVIDIA GPU for [Ollama](https://ollama.com). Without one (e.g. on a Mac), install Ollama natively, skip the `ollama` service and use `ollama pull`.
@@ -97,6 +107,8 @@ uv run hisaab ask "How much did we spend on dining and food delivery in August 2
 uv run hisaab index-docs           # build the masked document index (run after ingest)
 uv run hisaab ask "Are there any prepayment charges on my home loan?"
 uv run hisaab eval                 # synthetic data only; needs ingest + index-docs, calls the cloud model
+uv sync --group dev --extra ui     # Gradio, only needed for the web chat
+uv run hisaab ui                   # http://127.0.0.1:7860, this machine only, no login
 ```
 
 ## Repo map
@@ -107,6 +119,7 @@ src/hisaab/privacy/                 vault (HMAC tokens), detectors, gateway, egr
 src/hisaab/tools/                   SQL tools over v_txn_safe, loan math
 src/hisaab/rag/                     section chunker, masked index, retriever
 src/hisaab/agent/                   graph, tool wrappers, guarded model calls, prompts
+src/hisaab/ui/                      web chat: session logic (tested) + Gradio screen
 eval/                               golden set, scorers, eval runner
 docs/                               architecture, ADRs, learning map, blog outline
 ```

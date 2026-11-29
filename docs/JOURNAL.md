@@ -138,8 +138,8 @@ Single runs of the 3 `rag-*` and 3 `hyb-*` golden questions:
 in 34 cloud payloads.
 
 - **Equal scores, different failures.** Shared: the grocery total (a categorizer error). Hybrid only: `rag-03`,
-  a scorer miss ("does not cover" vs "not covered"). Local only: `hyb-03`, a wrong answer. The scorer was
-  not loosened after seeing the results.
+  a scorer miss ("does not cover" vs "not covered"). Local only: `hyb-03`, a wrong answer. These were the
+  results under the original scorer, which changed later (below).
 - **A leak check must not share answers with the thing it checks.** The app's guard runs without the canaries,
   as on real data. A second scan knows only the canaries and reads what was cleared for the cloud.
 - **A gate has to be able to fail.** A test sends a never-seen name through every layer and expects a failure.
@@ -152,6 +152,23 @@ in 34 cloud payloads.
 - `hyb-03` passed again in that rerun while leading with "up to ₹4,140"; ₹2,540 appeared only as a conditional.
 - The old `hisaab eval` command could not import `eval/` from the installed script, whatever the runner did.
 - Evals write (the budget case), so they run on temporary copies of both databases.
+
+## Phase 6: web chat
+
+- **Rendering is an exit the egress guard never sees.** The answer has real names restored, then a browser draws
+  it. In Edge, a chatbot holding hostile Markdown tried 4 outside image requests, with Gradio's
+  `sanitize_html=True` on. After `safe_markdown`: none. The test is of the renderer with fixed text; no model
+  was made to produce it.
+- **The first filter had a hole.** `!![x](url)` lost one `!` and stayed an image. A parametrized test caught it.
+- **Check a UI library's defaults.** The chat came with a "share" button (posts to Hugging Face), and
+  `run_history` would keep calls in the browser. Both are off.
+- **Approval is a button, not a sentence.** Typing "yes" while a write is pending approves nothing.
+- The logic is in `ui/session.py` without Gradio, so CI tests it. The screen test is skipped in CI.
+- In the live run, no outside requests were attempted by the app, and browser storage held no name.
+- **The document answer was wrong again.** To the prepayment question, Claude added that the letter doesn't
+  state whether the loan is floating-rate. It does, in a section that search didn't return. The same mistake
+  appeared in phase 4, and the eval check for this question wouldn't catch it. A case for the judge, and
+  maybe for returning the rate section with prepayment results.
 
 ## Privacy
 
@@ -182,6 +199,12 @@ in 34 cloud payloads.
 - [ ] Evals: repeat runs to see how much scores vary.
 - [ ] `hyb-03`: decide whether the golden answer should account for the 30-day filing window.
 - [ ] Answer the two phase 3 review questions.
+- [ ] Prepayment question: stop "not in what I retrieved" being reported as "not in the document".
+- [ ] UI: no login, one request at a time, and the Docker app image doesn't include it.
+- [ ] UI and `ask`: the `masked:` line misleads. It counts replacements in the question plus anything the second
+      tool check caught, not tokens already in tool results. "nothing new" doesn't mean nothing sensitive was sent.
+      Show the two separately, and warn when the second check catches something.
+- [ ] A clinic paid by UPI is tokenized as `PERSON`, so the model can treat it as an individual.
 
 ## Backlog (after the UI)
 

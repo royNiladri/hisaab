@@ -7,6 +7,7 @@ hisaab review         list transactions needing review; teach a rule
 hisaab index-docs     build the masked RAG index (phase 4)
 hisaab ask "..."      run the agent (phase 3), with human approval for writes
 hisaab eval           run the golden set + leak check, log to MLflow (phase 5)
+hisaab ui             local web chat (phase 6; needs the `ui` extra)
 """
 
 from __future__ import annotations
@@ -155,17 +156,8 @@ def _canaries(path: str = "data/ground_truth/facts.json") -> list[str]:
 RECURSION_LIMIT = 25
 
 
-@app.command()
-def ask(
-    question: str,
-    thread: str = "cli",
-    trace: bool = typer.Option(True, help="Send traces to MLflow (all content withheld)."),
-) -> None:
-    """Ask the agent. Writes pause for your approval."""
-    from langchain_core.messages import HumanMessage
-    from langgraph.errors import GraphRecursionError
-    from langgraph.types import Command
-
+def _agent(trace: bool):
+    """Settings + compiled graph, wired the same way for `ask` and `ui`."""
     from hisaab.agent.graph import build_graph
     from hisaab.privacy.egress import EgressGuard
     from hisaab.privacy.gateway import PrivacyGateway
@@ -180,7 +172,38 @@ def ask(
     graph = build_graph(
         conn, PrivacyGateway(vault), EgressGuard(vault, _canaries()), s, retriever=load_retriever(s)
     )
+    return s, graph
 
+
+@app.command()
+def ui(
+    port: int = 7860,
+    trace: bool = typer.Option(True, help="Send traces to MLflow (all content withheld)."),
+) -> None:
+    """Local web chat on 127.0.0.1. Writes wait for the Approve button."""
+    try:
+        from hisaab.ui.app import launch
+    except ModuleNotFoundError as e:
+        if e.name != "gradio":
+            raise
+        con.print("The UI needs Gradio: uv sync --group dev --extra ui", markup=False)
+        raise typer.Exit(1) from None
+    s, graph = _agent(trace)
+    launch(graph, s.privacy_mode, port)
+
+
+@app.command()
+def ask(
+    question: str,
+    thread: str = "cli",
+    trace: bool = typer.Option(True, help="Send traces to MLflow (all content withheld)."),
+) -> None:
+    """Ask the agent. Writes pause for your approval."""
+    from langchain_core.messages import HumanMessage
+    from langgraph.errors import GraphRecursionError
+    from langgraph.types import Command
+
+    _, graph = _agent(trace)
     cfg = {"configurable": {"thread_id": thread}, "recursion_limit": RECURSION_LIMIT}
     try:
         state = graph.invoke({"messages": [HumanMessage(question)]}, cfg)
