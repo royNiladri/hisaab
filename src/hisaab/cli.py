@@ -128,11 +128,14 @@ def teach(counterparty_token: str, category: str, subcategory: str) -> None:
 
 @app.command("index-docs")
 def index_docs(folder: str = "data/docs") -> None:
+    from hisaab.privacy.egress import EgressGuard
     from hisaab.privacy.gateway import PrivacyGateway
+    from hisaab.privacy.ner import make_ner
     from hisaab.rag.index import build_index
 
     s, _, vault = _open()
-    n = build_index(folder, PrivacyGateway(vault), s)  # phase 4: pass ner=find_names
+    gateway = PrivacyGateway(vault, ner=make_ner(s))
+    n = build_index(folder, gateway, s, EgressGuard(vault, _canaries()))
     con.print(f"[green]Indexed {n} masked chunks[/]")
 
 
@@ -165,6 +168,7 @@ def ask(
     from hisaab.agent.graph import build_graph
     from hisaab.privacy.egress import EgressGuard
     from hisaab.privacy.gateway import PrivacyGateway
+    from hisaab.rag.retriever import load_retriever
 
     s, conn, vault = _open()
     if trace:
@@ -172,7 +176,9 @@ def ask(
 
         # default redactor: the graph sees the raw question and the rehydrated answer
         setup_tracing(s)
-    graph = build_graph(conn, PrivacyGateway(vault), EgressGuard(vault, _canaries()), s)
+    graph = build_graph(
+        conn, PrivacyGateway(vault), EgressGuard(vault, _canaries()), s, retriever=load_retriever(s)
+    )
 
     cfg = {"configurable": {"thread_id": thread}, "recursion_limit": RECURSION_LIMIT}
     try:

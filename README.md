@@ -7,6 +7,8 @@
 > Use only the synthetic data in this repo. Known problems today:
 > - **Personal details in a typed question can reach the cloud model:** a first name alone, a reversed
 >   "Last, First", a name that never appeared in a statement (including family members), or an address.
+> - **Addresses in your documents are not masked.** Document search can send them to the cloud model.
+>   Name detection in documents uses a local model: it can miss names, and ignores one-word names.
 > - **Masking is pattern and lookup based.** The variants tested so far are not all the ways to write an
 >   identifier, and the egress guard shares the same detectors and name list, so it can miss the same things.
 > - **Name hiding at ingestion depends on heuristics.** Health businesses rely on the categorizer plus a
@@ -27,7 +29,7 @@ each outbound model payload is scanned first, and a canary-based leak test is pa
 
 ## What it shows
 - **ReAct agent in LangGraph**: a hand-written `StateGraph` with tool loop, human-approval interrupt and checkpointing
-- **RAG** over loan / insurance / rent documents *(in progress)*: section chunking, local embeddings, masked-before-indexing
+- **RAG** over loan / insurance / rent documents: section chunking, local embeddings, masked before indexing (addresses are not masked)
 - **Privacy by architecture**: four masking layers, HMAC-keyed pseudonyms, a fail-closed egress guard, local fallback
 - **SQL for numbers, RAG for prose**: idempotent, balance-reconciled statement ingestion into SQLite
 - **Observability**: MLflow traces with custom `privacy.route` span attributes
@@ -70,7 +72,8 @@ uv run pytest -q
 uv run hisaab init
 uv run hisaab ingest
 uv run hisaab ask "How much did we spend on dining and food delivery in August 2026?"
-# not working yet: uv run hisaab index-docs   (document search)
+uv run hisaab index-docs           # build the masked document index (run after ingest)
+uv run hisaab ask "Are there any prepayment charges on my home loan?"
 # not working yet: uv run hisaab eval
 ```
 

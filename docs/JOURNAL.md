@@ -104,6 +104,34 @@ Reference answers: `docs/solutions/graph_reference.md`.
 - **Step limit:** one live Claude run hit `recursion_limit=12` (only 3 tool rounds). Calls weren't captured, so
   the cause is unknown; 5 reruns took 2 rounds. Limit is now 25, with a clear message instead of a traceback.
 
+## Phase 4: document search (RAG)
+
+Single runs of the 3 `rag-*` and 3 `hyb-*` golden questions:
+
+| Mode | Passed | Time per question |
+|---|---|---|
+| hybrid, first run (no balance tool) | 5/6 | 3-12 s |
+| hybrid, after adding `loan_outstanding` | 6/6 | 4-15 s |
+| local_only, after adding it | 5/6 (`hyb-03` counted consultation fees as claimable) | 13-40 s |
+
+- **Mask at write time.** 19 chunks, 0 of 22 canaries in the index. The local NER added exactly one name to the
+  vault: the child, who appears in no statement. All 5 sample queries had the right section ranked first.
+- **NER output is permanent**, because it goes into the vault. Filtered to names present in the text, with 2+ words
+  and no role words.
+- **"Index passes the guard" is not "index is clean".** The home address is in all three documents and in the
+  index. Neither NER nor the guard looks for addresses, so retrieval can send it to the cloud. Deferred.
+- **A missing tool, not a weak model.** No document states the outstanding balance. Claude asked for it instead of
+  guessing. A deterministic tool, added because this question failed, matches ground truth. It assumes full
+  disbursal and a fixed rate, which this loan's letter doesn't promise (staged disbursal, floating rate).
+- **Keyword and number scoring is too lenient.**
+  - `rag-02` passed while one Claude answer also said the letter doesn't state whether the loan is floating. It does
+    (section 2, which wasn't in what that answer had retrieved). "Not in what I retrieved" became "not in the
+    document". A later CLI run got it right.
+  - `hyb-03` passed for Claude with "probably nothing, the 30-day filing window has closed", because the expected
+    number appeared. That reading is arguably right as of today; the golden answer ignores the deadline.
+- **Citations aren't enforced.** The local `hyb-01` answer named no source.
+- Cut for time: hybrid keyword + vector search.
+
 ## Privacy
 
 - **A privacy rule depended on model accuracy.** Health merchants were tokenized only if categorized `Health`.
@@ -126,5 +154,8 @@ Reference answers: `docs/solutions/graph_reference.md`.
 - [x] Fixed the `db/store.py` docstring about sharing `hisaab.db`.
 - [x] `ask` traces verified; `ARCHITECTURE.md` corrected (traces, layer independence, known gaps).
 - [ ] Later: show masked content in `ask` traces instead of withholding all of it.
-- [ ] Phase 4: NER on typed questions and a household alias table, for the 5 open cases.
+- [ ] After the build: NER on typed questions and a household alias table, for the 5 open cases.
+- [ ] After the build: mask addresses in documents and typed questions.
+- [ ] Scorer: check the conclusion and the citation, not only that a number or keyword appears.
+- [ ] `hyb-03`: decide whether the golden answer should account for the 30-day filing window.
 - [ ] Answer the two phase 3 review questions.

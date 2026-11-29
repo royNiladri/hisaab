@@ -22,7 +22,7 @@ from langgraph.types import interrupt
 
 from hisaab.privacy.gateway import PrivacyGateway
 from hisaab.tools import finance
-from hisaab.tools.loan_calc import prepayment_impact
+from hisaab.tools.loan_calc import outstanding_estimate, prepayment_impact
 
 
 def make_tools(conn: sqlite3.Connection, gateway: PrivacyGateway, retriever=None) -> list:
@@ -99,6 +99,21 @@ def make_tools(conn: sqlite3.Connection, gateway: PrivacyGateway, retriever=None
         return json.dumps(finance.list_categories())
 
     @tool
+    def loan_outstanding(
+        sanctioned_inr: float,
+        annual_rate_pct: float,
+        emi_inr: float,
+        first_emi_month: str,
+        as_of_month: str,
+    ) -> str:
+        """Estimate the loan balance still owed after the EMI of as_of_month, from the original
+        terms in the sanction letter. Months are 'YYYY-MM'. Use this when no document states the
+        outstanding balance, and tell the user its assumptions."""
+        return json.dumps(
+            outstanding_estimate(sanctioned_inr, annual_rate_pct, emi_inr, first_emi_month, as_of_month)
+        )
+
+    @tool
     def loan_prepayment(
         outstanding_inr: float,
         annual_rate_pct: float,
@@ -154,6 +169,7 @@ def make_tools(conn: sqlite3.Connection, gateway: PrivacyGateway, retriever=None
         spend_summary,
         find_transactions,
         list_categories,
+        loan_outstanding,
         loan_prepayment,
         search_documents,
         create_budget_rule,

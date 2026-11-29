@@ -41,6 +41,27 @@ def simulate(
     return months, round(total_interest, 2)
 
 
+def outstanding_estimate(
+    principal: float, annual_rate_pct: float, emi_amt: float, first_emi_month: str, as_of_month: str
+) -> dict:
+    """Balance after the EMI of `as_of_month` ('YYYY-MM'), from the original loan terms."""
+    (y0, m0), (y1, m1) = (map(int, v.strip().split("-")[:2]) for v in (first_emi_month, as_of_month))
+    paid = (y1 - y0) * 12 + (m1 - m0) + 1  # both months inclusive
+    if paid < 1:
+        raise ValueError("as_of_month is before the first EMI")
+    r = annual_rate_pct / 1200
+    balance = principal
+    for _ in range(paid):
+        interest = round(balance * r, 2)
+        balance = round(balance - min(emi_amt - interest, balance), 2)
+    return {
+        "outstanding_inr": balance,
+        "emis_paid": paid,
+        "assumptions": "ESTIMATE. Assumes full disbursal before the first EMI, an unchanged rate and no "
+        "earlier prepayments. The lender's statement is authoritative.",
+    }
+
+
 @dataclass
 class PrepaymentImpact:
     mode: str

@@ -18,7 +18,12 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+import chromadb
 import pdfplumber
+from chromadb.config import Settings as ChromaSettings
+from langchain_ollama import OllamaEmbeddings
+
+from hisaab.privacy.gateway import PrivacyGateway
 
 SECTION_RX = re.compile(r"^(\d+)\.\s+(.+)$", re.M)
 
@@ -52,21 +57,59 @@ def chunk_by_sections(doc_name: str, text: str, max_chars: int = 1800) -> list[C
     return chunks
 
 
-def build_index(docs_dir: str | Path, gateway, settings) -> int:
-    """TODO(phase-4): mask, embed, store.
+COLLECTION = "docs"
+# nomic-embed-text is trained with task prefixes: documents and queries need different ones
+DOC_PREFIX, QUERY_PREFIX = "search_document: ", "search_query: "
 
-        chunks = [c for p in sorted(Path(docs_dir).glob("*.pdf"))
-                    for c in chunk_by_sections(p.stem, pdf_text(p))]
-        for c in chunks: c.text = gateway.mask_text(c.text).text   # gateway has NER hook for docs
-        emb = OllamaEmbeddings(model=settings.embed_model, base_url=settings.ollama_base_url)
-        vectors = emb.embed_documents([c.text for c in chunks])
-        col = chromadb.PersistentClient(path=str(settings.chroma_dir)).get_or_create_collection(
-                  "docs", metadata={"hnsw:space": "cosine"})
-        col.upsert(ids=[c.id for c in chunks], documents=[c.text for c in chunks],
-                   embeddings=vectors, metadatas=[{"doc": c.doc, "section": c.section} for c in chunks])
-        return len(chunks)
 
-    Also: run EgressGuard.scan() over every stored chunk and FAIL the build if anything
-    is found. That's your proof that the index is clean.
-    """
-    raise NotImplementedError("phase-4")
+class IndexLeakError(RuntimeError):
+    pass
+
+
+def open_client(settings):
+    return chromadb.PersistentClient(
+        path=str(settings.chroma_dir), settings=ChromaSettings(anonymized_telemetry=False)
+    )
+
+
+def embedder(settings):
+    return OllamaEmbeddings(model=settings.embed_model, base_url=settings.ollama_base_url)
+
+
+def build_index(docs_dir: str | Path, gateway, settings, guard, embeddings=None) -> int:
+    """Chunk, mask, verify, then embed and store. Rebuilds the collection from scratch."""
+    chunks = [c for p in sorted(Path(docs_dir).glob("*.pdf")) for c in chunk_by_sections(p.stem, pdf_text(p))]
+    if not chunks:
+        raise ValueError(f"no PDF documents found in {docs_dir}")
+
+    # pass 1: learn names from EVERY chunk, so a name found in one is masked in all of them,
+    # including chunks where the model missed it
+    if gateway.ner is not None:
+        for c in chunks:
+            for name in gateway.ner(c.text):
+                gateway.vault.tokenize(name, "PERSON")
+
+    # pass 2: mask text and labels (file names and headings come from the document too)
+    masker = PrivacyGateway(gateway.vault, gateway.detectors)
+    for c in chunks:
+        c.doc, c.section, c.text = (masker.mask_text(v).text for v in (c.doc, c.section, c.text))
+
+    # verify BEFORE anything is stored: a dirty chunk must never reach the index
+    dirty = {c.id: f for c in chunks if (f := guard.scan("\n".join((c.doc, c.section, c.text))))}
+    if dirty:
+        summary = {cid: sorted({x.kind for x in found}) for cid, found in dirty.items()}
+        raise IndexLeakError(f"index not built; the egress guard flagged: {summary}")
+
+    emb = embeddings or embedder(settings)
+    vectors = emb.embed_documents([DOC_PREFIX + c.text for c in chunks])
+    client = open_client(settings)
+    if COLLECTION in [col.name for col in client.list_collections()]:
+        client.delete_collection(COLLECTION)  # no stale (possibly unmasked) chunks survive
+    col = client.create_collection(COLLECTION, metadata={"hnsw:space": "cosine"})
+    col.add(
+        ids=[c.id for c in chunks],
+        documents=[c.text for c in chunks],
+        embeddings=vectors,
+        metadatas=[{"doc": c.doc, "section": c.section} for c in chunks],
+    )
+    return len(chunks)
