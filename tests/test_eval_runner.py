@@ -5,7 +5,7 @@ from langchain_core.messages import AIMessage
 from langchain_core.messages import HumanMessage as Human
 
 import hisaab.agent.llm as llm
-from eval.run_eval import RecordingGuard, copy_db, evaluate_mode, gate, load_cases, summarize
+from eval.run_eval import RecordingGuard, cloud_cost, copy_db, evaluate_mode, gate, load_cases, summarize
 from hisaab.config import Settings
 from hisaab.db.store import connect, init_db
 from hisaab.privacy.vault import Vault
@@ -103,7 +103,7 @@ def test_a_crashing_case_is_recorded_and_the_rest_still_run(tmp_path, monkeypatc
 
 def test_local_only_must_not_clear_anything_for_the_cloud():
     record = {"type": "sql", "pass": True, "error": "", "routes": [], "secs": 1.0}
-    record |= {"input_tokens": 0, "output_tokens": 0}
+    record |= {"input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0}
     assert gate("local_only", summarize([record], [], ["X"])) == []
     assert gate("local_only", summarize([record], ["sent"], ["X"]))
 
@@ -114,6 +114,23 @@ def test_copy_db_does_not_create_a_missing_source(tmp_path):
     except Exception:
         pass
     assert not (tmp_path / "missing.db").exists()
+
+
+def test_only_cloud_calls_are_costed():
+    usage = [{"input_tokens": 100_000, "output_tokens": 10_000}, {"input_tokens": 5000, "output_tokens": 9}]
+    cost = cloud_cost("claude-haiku-5-5", usage, ["cloud", "local_fallback"])
+    assert round(cost, 6) == 0.015
+    assert cloud_cost("claude-haiku-5-5", usage, ["local", "local"]) == 0.0
+
+
+def test_unknown_cost_is_not_reported_as_free():
+    usage = [{"input_tokens": 10, "output_tokens": 1}]
+    assert cloud_cost("some-other-model", usage, ["cloud"]) is None
+    assert cloud_cost("claude-haiku-5-5", [{}], ["cloud"]) is None  # no usage reported
+    assert cloud_cost("claude-haiku-5-5", [{"input_tokens": 100_001}], ["cloud"]) is None
+    record = {"type": "sql", "pass": True, "error": "", "routes": ["cloud"], "secs": 1.0}
+    record |= {"input_tokens": 10, "output_tokens": 1, "cost_usd": None}
+    assert "est_cloud_cost_usd" not in summarize([record], ["x"], ["Y"])
 
 
 def test_golden_set_loads():

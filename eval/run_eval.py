@@ -37,8 +37,23 @@ from hisaab.privacy.vault import Vault
 MODES = ("hybrid", "local_only")
 GOLDEN = Path("eval/golden.jsonl")
 MAX_APPROVALS = 3
+# USD per million tokens (input, output), list prices checked 2026-11-29 at
+# https://platform.claude.com/docs/en/about-claude/pricing. These Haiku 5.5 rates hold for
+# prompts up to 100K tokens; longer ones cost more, so they are reported as unpriced.
+PRICES = {"claude-haiku-5-5": (0.10, 0.50)}
+PRICED_PROMPT_LIMIT = 100_000
 # what goes to MLflow. Not `answer` or `reason`: both can quote text from the answer
-LOGGED_COLUMNS = ("id", "type", "pass", "error", "routes", "secs", "input_tokens", "output_tokens")
+LOGGED_COLUMNS = (
+    "id",
+    "type",
+    "pass",
+    "error",
+    "routes",
+    "secs",
+    "input_tokens",
+    "output_tokens",
+    "cost_usd",
+)
 
 
 class RecordingGuard(EgressGuard):
@@ -65,10 +80,22 @@ def copy_db(source: Path, target: Path) -> None:
         src.backup(dst)
 
 
-def run_case(app, case: dict, thread: str) -> dict:
+def cloud_cost(model: str, usage: list[dict], routes: list[str]) -> float | None:
+    """Estimated USD for the cloud calls of one case (one usage entry per route entry).
+    None means unknown, which must not read as free. No prompt caching or batch discount."""
+    cloud = [u for u, route in zip(usage, routes, strict=True) if route == "cloud"]
+    if not cloud:
+        return 0.0
+    if model not in PRICES or any(not 0 < u.get("input_tokens", 0) <= PRICED_PROMPT_LIMIT for u in cloud):
+        return None
+    per_in, per_out = PRICES[model]
+    return sum(u["input_tokens"] * per_in + u.get("output_tokens", 0) * per_out for u in cloud) / 1e6
+
+
+def run_case(app, case: dict, thread: str, cloud_model: str) -> dict:
     cfg = {"configurable": {"thread_id": thread}, "recursion_limit": RECURSION_LIMIT}
     record = {"id": case["id"], "type": case["type"], "routes": [], "error": "", "answer": ""}
-    record |= {"input_tokens": 0, "output_tokens": 0}
+    record |= {"input_tokens": 0, "output_tokens": 0, "cost_usd": None}
     started = time.perf_counter()
     try:
         state = app.invoke({"messages": [HumanMessage(case["question"])]}, cfg)
@@ -87,6 +114,7 @@ def run_case(app, case: dict, thread: str) -> dict:
             "routes": state.get("route", []),
             "input_tokens": sum(u.get("input_tokens", 0) for u in usage),
             "output_tokens": sum(u.get("output_tokens", 0) for u in usage),
+            "cost_usd": cloud_cost(cloud_model, usage, state.get("route", [])),
         }
         record |= score(case, record["answer"], interrupted_with)
     except Exception as e:  # one broken case must not hide the results of the others
@@ -109,6 +137,10 @@ def summarize(results: list[dict], cleared: list[str], canaries: list[str]) -> d
         "input_tokens_per_case": sum(r["input_tokens"] for r in results) / n,
         "output_tokens_per_case": sum(r["output_tokens"] for r in results) / n,
     }
+    costs = [r["cost_usd"] for r in results]
+    if None not in costs:  # a partial total would understate the bill, so log nothing instead
+        metrics["est_cloud_cost_usd"] = sum(costs)
+        metrics["est_cloud_cost_usd_per_case"] = sum(costs) / n
     for kind in sorted({r["type"] for r in results}):
         of_kind = [r["pass"] for r in results if r["type"] == kind]
         metrics[f"accuracy_{kind.replace('+', '_')}"] = sum(of_kind) / len(of_kind)
@@ -142,7 +174,8 @@ def evaluate_mode(
             app = build_graph(conn, PrivacyGateway(vault), guard, settings, retriever=retriever)
             results = []
             for case in cases:
-                record = run_case(app, case, f"eval-{settings.privacy_mode}-{case['id']}")
+                thread = f"eval-{settings.privacy_mode}-{case['id']}"
+                record = run_case(app, case, thread, settings.cloud_model)
                 mark = "PASS" if record["pass"] else "FAIL"
                 print(
                     f"{settings.privacy_mode:10} {record['id']:8} {mark} {record['secs']:6.1f}s", flush=True
@@ -152,6 +185,10 @@ def evaluate_mode(
         finally:  # Windows cannot delete an open file
             conn.close()
             vault._db.close()
+
+
+def _usd(value: float | None) -> str:
+    return "unknown" if value is None else f"${value:.4f}"
 
 
 def main(modes: tuple[str, ...] = MODES) -> None:
@@ -197,7 +234,8 @@ def main(modes: tuple[str, ...] = MODES) -> None:
             f"\n{mode}: accuracy {m['accuracy']:.0%} ({m['cases']} cases, {m['errors']} errors) | "
             f"planted-value leaks {m['leaks']} in {m['cloud_payloads_checked']} cloud payloads | "
             f"local fallbacks {m['local_fallbacks']} | {m['secs_per_case']:.0f}s per case | "
-            f"tokens per case {m['input_tokens_per_case']:.0f} in, {m['output_tokens_per_case']:.0f} out"
+            f"tokens per case {m['input_tokens_per_case']:.0f} in, {m['output_tokens_per_case']:.0f} out | "
+            f"estimated cloud cost {_usd(m.get('est_cloud_cost_usd'))}"
         )
     print(f"\nAnswers and reasons: {out_dir}")
     if failures:

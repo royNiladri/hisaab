@@ -12,3 +12,11 @@ def test_score_number_keyword_interrupt():
     assert not score({"expected_number": 7339.0, "tolerance": 1}, "Dining was ₹7,500")["pass"]
     assert score({"expected_text": ["8.65", "floating"]}, "It's 8.65% p.a., floating.")["pass"]
     assert score({"expected_interrupt": "create_budget_rule"}, "", "create_budget_rule")["pass"]
+
+
+def test_equivalent_phrases_any_one_per_group():
+    case = {"expected_text": ["8.65", ["not covered", "does not cover", "isn't covered"]]}
+    assert score(case, "At 8.65: the policy does not cover it.")["pass"]
+    assert score(case, "8.65. It isn\u2019t covered.")["pass"]
+    assert not score(case, "8.65. Yes, it is covered.")["pass"]
+    assert not score(case, "The policy does not cover it.")["pass"]  # the other group still applies

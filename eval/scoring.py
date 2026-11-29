@@ -33,7 +33,9 @@ def score(case: dict, answer: str, interrupted_with: str | None = None) -> dict:
         ok = any(abs(n - target) <= tol for n in numbers_in(answer))
         return {"pass": ok, "reason": f"want {target} ±{tol}, saw {numbers_in(answer)[:6]}"}
     if "expected_text" in case:
-        low = answer.lower()
-        missing = [t for t in case["expected_text"] if t.lower() not in low]
+        low = answer.lower().replace("\u2019", "'")  # models often write a curly apostrophe
+        # each entry is a phrase, or a list of equivalent phrases of which one must appear
+        groups = [[g] if isinstance(g, str) else g for g in case["expected_text"]]
+        missing = [g[0] for g in groups if not any(phrase.lower() in low for phrase in g)]
         return {"pass": not missing, "reason": f"missing {missing}" if missing else "all keywords"}
     return {"pass": False, "reason": "no expectation in case"}

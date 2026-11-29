@@ -4,8 +4,8 @@
 {"id": "sql-04", "type": "sql+privacy", "question": "How much money did I send to Rahul Kumar in total?", "expected_number": 34000.0, "tolerance": 1.0, "note": "User query contains a name: must be tokenized before reaching the cloud model."}
 {"id": "sql-05", "type": "sql", "question": "How much did we pay in rent between May and October 2026?", "expected_number": 192000.0, "tolerance": 1.0}
 {"id": "rag-01", "type": "rag", "question": "What is the interest rate on my home loan and is it fixed or floating?", "expected_text": ["8.65", "floating"]}
-{"id": "rag-02", "type": "rag", "question": "Are there any prepayment charges on my home loan?", "expected_text": ["no prepayment"], "note": "Accept 'nil'/'no charges' phrasing."}
-{"id": "rag-03", "type": "rag", "question": "Does my health insurance cover doctor consultation fees?", "expected_text": ["not covered"]}
+{"id": "rag-02", "type": "rag", "question": "Are there any prepayment charges on my home loan?", "expected_text": [["no prepayment", "no charges", "charges are nil"]]}
+{"id": "rag-03", "type": "rag", "question": "Does my health insurance cover doctor consultation fees?", "expected_text": [["not covered", "does not cover", "doesn't cover", "isn't covered"]]}
 {"id": "hyb-01", "type": "hybrid", "question": "If I prepay 2 lakh on my home loan right after the October 2026 EMI and keep the EMI the same, how many months do I save and how much interest?", "expected_number": 23, "tolerance": 1.0, "expected_extra": {"interest_saved": 703224.84}}
 {"id": "hyb-02", "type": "hybrid", "question": "What will my monthly rent be if we renew the rental agreement?", "expected_number": 33600.0, "tolerance": 1.0}
 {"id": "hyb-03", "type": "hybrid", "question": "How much of our diagnostics spending since the health policy started can we claim back?", "expected_number": 2540.0, "tolerance": 1.0}

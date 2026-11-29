@@ -48,25 +48,31 @@ Question -> mask_input -> agent (Claude Haiku) --tool call--> tools -> mask_tool
 Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · decisions: [docs/adr](docs/adr)
 
 ## Results
-One `hisaab eval` run on 29 Nov 2026: 12 questions on synthetic data, on an RTX 3070 (8 GB).
+`hisaab eval` on 29 Nov 2026: 12 questions on synthetic data, on an RTX 3070 (8 GB). The two rows come from
+separate runs. [How to read the results](docs/EVALS.md).
 
-| Mode | Automated score | Planted-value leaks | Local fallbacks | Mean time / question | Mean tokens / question (in / out) |
-|---|---|---|---|---|---|
-| hybrid (Claude Haiku 5.5 + local masking) | 10/12 | 0 in 34 cloud payloads | 0 | 6 s | 9,068 / 526 |
-| local_only (Qwen 3.5 9B) | 10/12 | n/a (no cloud calls) | n/a | 26 s | 6,260 / 714 |
+| Mode | Automated score | Planted-value leaks | Local fallbacks | Mean time / question | Mean tokens / question (in / out) | Est. API cost / question |
+|---|---|---|---|---|---|---|
+| hybrid (Claude Haiku 5.5 + local masking) | 11/12 | 0 in 32 cloud payloads | 0 | 5 s | 8,062 / 463 | $0.0010 |
+| local_only (Qwen 3.5 9B) | 10/12 | n/a (no cloud calls) | n/a | 26 s | 6,260 / 714 | no API calls |
 
-**The equal scores hide different failures.** The scorer only looks for a number or keywords, so I also
-read the failed answers and the document answers:
+**The scoring rule changed after the first run.** That run scored hybrid 10/12 and local_only 10/12. One
+hybrid answer said the policy "does not cover" consultation fees, but the check wanted the words "not
+covered". The check now accepts listed equivalents. Rescoring the same saved answers gives hybrid 11/12 and
+local_only 10/12. The hybrid row above is a later rerun.
+
+**A score hides a lot.** The checks only look for a number or phrases, so I also read the failed answers
+and the document answers:
 - Both modes miss the grocery total because the local categorizer mislabelled transactions. The agent's
   total matched in both modes and differs from ground truth.
-- hybrid `rag-03` is a scorer miss: the answer says the policy "does not cover" consultation fees, and the
-  scorer wants the exact words "not covered".
 - local_only `hyb-03` is a real error: it counted consultation fees as claimable.
-- hybrid `hyb-03` passes weakly: it answers "probably none", because the claim deadline has passed, and only
-  mentions the expected amount along the way.
+- hybrid `hyb-03` passes weakly: the latest answer opens with "up to" the figure that includes possible
+  consultation fees, says the claim deadline has likely passed, and gives the expected amount only as a
+  conditional.
 - The local `hyb-01` answer passes but cites no source.
 
-Scores are from a single run and can change between runs. Cost wasn't measured.
+Scores and token counts change between runs. Cost is an estimate from token counts and list prices
+(checked 29 Nov 2026), not a bill.
 
 "Planted-value leaks" searches every payload cleared for the cloud for the 22 fake identifiers planted by
 the data generator. The agent's own guard is not given that list. Zero does **not** mean nothing can leak:

@@ -144,6 +144,12 @@ in 34 cloud payloads.
   as on real data. A second scan knows only the canaries and reads what was cleared for the cloud.
 - **A gate has to be able to fail.** A test sends a never-seen name through every layer and expects a failure.
   A hybrid run that checked no payload also fails, because its zero would mean nothing.
+- **Changing a check after seeing results needs both numbers.** `rag-03` failed on wording. Listed equivalents
+  are now accepted: the same saved answers go from 10/12 to 11/12 in hybrid and stay at 10/12 in local_only.
+  The rerun's `rag-03` answer happened to use the old wording, so the rerun alone showed nothing about the fix.
+- **Unknown cost is not zero.** The cost total is left out if any part is unknown. The hybrid rerun's estimate
+  was $0.0125 for 12 questions (list prices, not billing).
+- `hyb-03` passed again in that rerun while leading with "up to ₹4,140"; ₹2,540 appeared only as a conditional.
 - The old `hisaab eval` command could not import `eval/` from the installed script, whatever the runner did.
 - Evals write (the budget case), so they run on temporary copies of both databases.
 
@@ -171,8 +177,28 @@ in 34 cloud payloads.
 - [ ] Later: show masked content in `ask` traces instead of withholding all of it.
 - [ ] After the build: NER on typed questions and a household alias table, for the 5 open cases.
 - [ ] After the build: mask addresses in documents and typed questions.
-- [ ] Scorer: check the conclusion and the citation, not only that a number or keyword appears. Also accept
-      equivalent wording (`rag-03`; the `rag-02` note says to accept "nil"/"no charges", which isn't implemented).
-- [ ] Evals: repeat runs to see how much scores vary; add cost per question from verified prices.
+- [x] Scorer accepts listed equivalent wording (`rag-02`, `rag-03`). It still can't check conclusions or citations.
+- [x] Evals report an estimated cloud cost from list prices. How to read the results: `docs/EVALS.md`.
+- [ ] Evals: repeat runs to see how much scores vary.
 - [ ] `hyb-03`: decide whether the golden answer should account for the 30-day filing window.
 - [ ] Answer the two phase 3 review questions.
+
+## Backlog (after the UI)
+
+### LLM judge with sampling
+
+A second opinion on written answers (correctness, support from the evidence, source citations). The exact
+checks stay as they are; the judge doesn't gate anything.
+
+- **Not MLflow's `make_judge` as is:** it calls the provider itself and skips the egress guard. Write a guarded
+  call that logs to MLflow. It sees only masked answers and masked tool results, and skips judging if blocked.
+  Update the "only `invoke_guarded` may call the cloud model" invariant to name it.
+- **Sampling:** in evals, judge all document and mixed questions plus any failed check (a fixed rule, so runs
+  compare). In `ask`, off by default; if enabled, a random rate such as 10% with a daily call limit.
+- **Decide first:** whether evals may send masked local_only answers to the judge. Never from live local_only.
+- **Trust:** hand-label the saved answers and compare before relying on it. That is still a small sample.
+- **Cost estimate (29 Nov 2026, Sonnet 5.5 at $2 / $10 per million tokens, token sizes assumed):** about $0.011
+  per call, $0.04 with input and output capped; about $0.18 per eval with selected judging. Building it: under
+  $1 expected, limit 60 calls (about $2.40). Judging every live question would cost about 9 times the answer
+  itself. Recheck prices, and measure the first 3 calls before continuing.
+- Time estimate: about 25 minutes for evals only, 35 to 45 with sampling in `ask`.

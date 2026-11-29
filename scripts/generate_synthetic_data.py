@@ -836,14 +836,14 @@ def build_golden(f: dict) -> list[dict]:
             "id": "rag-02",
             "type": "rag",
             "question": "Are there any prepayment charges on my home loan?",
-            "expected_text": ["no prepayment"],
-            "note": "Accept 'nil'/'no charges' phrasing.",
+            # a nested list means "any one of these"
+            "expected_text": [["no prepayment", "no charges", "charges are nil"]],
         },
         {
             "id": "rag-03",
             "type": "rag",
             "question": "Does my health insurance cover doctor consultation fees?",
-            "expected_text": ["not covered"],
+            "expected_text": [["not covered", "does not cover", "doesn't cover", "isn't covered"]],
         },
         {
             "id": "hyb-01",
