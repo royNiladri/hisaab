@@ -33,7 +33,7 @@ each outbound model payload is scanned first, and a canary-based leak test is pa
 - **Privacy by architecture**: four masking layers, HMAC-keyed pseudonyms, a fail-closed egress guard, local fallback
 - **SQL for numbers, RAG for prose**: idempotent, balance-reconciled statement ingestion into SQLite
 - **Observability**: MLflow traces with custom `privacy.route` span attributes
-- **Evals** *(runner not built yet)*: golden set with exact answers from synthetic ground truth, hybrid vs local-only comparison, planted-canary leak gate
+- **Evals**: golden set with expected answers from synthetic ground truth, hybrid vs local-only comparison, planted-canary leak gate
 
 ## Architecture
 ```text
@@ -48,13 +48,29 @@ Question -> mask_input -> agent (Claude Haiku) --tool call--> tools -> mask_tool
 Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · decisions: [docs/adr](docs/adr)
 
 ## Results
-| Mode | Golden accuracy | Leaks | Local fallbacks | Cost / question |
-|---|---|---|---|---|
-| hybrid (Claude Haiku 5.5 + local masking) | _tbd_ | _tbd_ | _tbd_ | _tbd_ |
-| local_only (Qwen 3.5 9B) | _tbd_ | n/a | n/a | _tbd_ |
+One `hisaab eval` run on 29 Nov 2026: 12 questions on synthetic data, on an RTX 3070 (8 GB).
 
-The eval runner isn't built yet. When it is, "Leaks" will count only the planted synthetic values
-found in cloud-bound payloads. Zero there does **not** mean nothing can leak.
+| Mode | Automated score | Planted-value leaks | Local fallbacks | Mean time / question | Mean tokens / question (in / out) |
+|---|---|---|---|---|---|
+| hybrid (Claude Haiku 5.5 + local masking) | 10/12 | 0 in 34 cloud payloads | 0 | 6 s | 9,068 / 526 |
+| local_only (Qwen 3.5 9B) | 10/12 | n/a (no cloud calls) | n/a | 26 s | 6,260 / 714 |
+
+**The equal scores hide different failures.** The scorer only looks for a number or keywords, so I also
+read the failed answers and the document answers:
+- Both modes miss the grocery total because the local categorizer mislabelled transactions. The agent's
+  total matched in both modes and differs from ground truth.
+- hybrid `rag-03` is a scorer miss: the answer says the policy "does not cover" consultation fees, and the
+  scorer wants the exact words "not covered".
+- local_only `hyb-03` is a real error: it counted consultation fees as claimable.
+- hybrid `hyb-03` passes weakly: it answers "probably none", because the claim deadline has passed, and only
+  mentions the expected amount along the way.
+- The local `hyb-01` answer passes but cites no source.
+
+Scores are from a single run and can change between runs. Cost wasn't measured.
+
+"Planted-value leaks" searches every payload cleared for the cloud for the 22 fake identifiers planted by
+the data generator. The agent's own guard is not given that list. Zero does **not** mean nothing can leak:
+for example, the home address is not on the list, is in the document index and can reach the cloud model.
 
 _Trace screenshot goes here._
 
@@ -74,7 +90,7 @@ uv run hisaab ingest
 uv run hisaab ask "How much did we spend on dining and food delivery in August 2026?"
 uv run hisaab index-docs           # build the masked document index (run after ingest)
 uv run hisaab ask "Are there any prepayment charges on my home loan?"
-# not working yet: uv run hisaab eval
+uv run hisaab eval                 # synthetic data only; needs ingest + index-docs, calls the cloud model
 ```
 
 ## Repo map

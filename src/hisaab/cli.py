@@ -6,13 +6,14 @@ hisaab score          categorizer accuracy vs ground truth, logged to MLflow
 hisaab review         list transactions needing review; teach a rule
 hisaab index-docs     build the masked RAG index (phase 4)
 hisaab ask "..."      run the agent (phase 3), with human approval for writes
-hisaab eval           run the golden set + leak check, log to MLflow (phase 6)
+hisaab eval           run the golden set + leak check, log to MLflow (phase 5)
 """
 
 from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
 
 import typer
 from rich.console import Console
@@ -198,11 +199,15 @@ def ask(
 
 
 @app.command()
-def eval() -> None:  # noqa: A001
-    """Phase 6: see eval/run_eval.py"""
-    from eval.run_eval import main
+def eval(mode: str = typer.Option("both", help="hybrid, local_only or both.")) -> None:  # noqa: A001
+    """Run the golden set + planted-value leak check, logged to MLflow (synthetic data only)."""
+    # eval/ lives in the repo, not in the installed package; run from the repo root like every command
+    sys.path.insert(0, str(Path.cwd()))
+    from eval.run_eval import MODES, main
 
-    main()
+    if mode != "both" and mode not in MODES:
+        raise typer.BadParameter(f"choose from both, {', '.join(MODES)}", param_hint="--mode")
+    main(MODES if mode == "both" else (mode,))
 
 
 @app.command()

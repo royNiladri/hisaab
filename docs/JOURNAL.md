@@ -132,6 +132,21 @@ Single runs of the 3 `rag-*` and 3 `hyb-*` golden questions:
 - **Citations aren't enforced.** The local `hyb-01` answer named no source.
 - Cut for time: hybrid keyword + vector search.
 
+## Phase 5: evals and CI
+
+`hisaab eval`, single run: both modes scored 10/12 (hybrid 6 s per question, local_only 26 s). 0 planted values
+in 34 cloud payloads.
+
+- **Equal scores, different failures.** Shared: the grocery total (a categorizer error). Hybrid only: `rag-03`,
+  a scorer miss ("does not cover" vs "not covered"). Local only: `hyb-03`, a wrong answer. The scorer was
+  not loosened after seeing the results.
+- **A leak check must not share answers with the thing it checks.** The app's guard runs without the canaries,
+  as on real data. A second scan knows only the canaries and reads what was cleared for the cloud.
+- **A gate has to be able to fail.** A test sends a never-seen name through every layer and expects a failure.
+  A hybrid run that checked no payload also fails, because its zero would mean nothing.
+- The old `hisaab eval` command could not import `eval/` from the installed script, whatever the runner did.
+- Evals write (the budget case), so they run on temporary copies of both databases.
+
 ## Privacy
 
 - **A privacy rule depended on model accuracy.** Health merchants were tokenized only if categorized `Health`.
@@ -156,6 +171,8 @@ Single runs of the 3 `rag-*` and 3 `hyb-*` golden questions:
 - [ ] Later: show masked content in `ask` traces instead of withholding all of it.
 - [ ] After the build: NER on typed questions and a household alias table, for the 5 open cases.
 - [ ] After the build: mask addresses in documents and typed questions.
-- [ ] Scorer: check the conclusion and the citation, not only that a number or keyword appears.
+- [ ] Scorer: check the conclusion and the citation, not only that a number or keyword appears. Also accept
+      equivalent wording (`rag-03`; the `rag-02` note says to accept "nil"/"no charges", which isn't implemented).
+- [ ] Evals: repeat runs to see how much scores vary; add cost per question from verified prices.
 - [ ] `hyb-03`: decide whether the golden answer should account for the 30-day filing window.
 - [ ] Answer the two phase 3 review questions.

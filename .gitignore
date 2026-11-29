@@ -16,3 +16,6 @@ mlartifacts/
 
 # never commit real statements
 data/real/
+
+# eval answers: rehydrated, so they contain names
+data/eval/
