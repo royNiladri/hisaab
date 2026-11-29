@@ -33,6 +33,21 @@ All data is synthetic. Numbers are from single runs on an RTX 3070 (8 GB) unless
 - **Fail loudly in idempotent pipelines.** If Ollama is down, ingestion raises. Storing `Needs Review` would be
   permanent, because a re-run skips files it has already seen.
 
+## Phase 2: tracing
+
+- **Tracing is an egress path.** With plain autolog, a synthetic canary in a narration was stored in the
+  `RunnableSequence` and `ChatOllama` span inputs. "Only masked data is in state" never covered ingestion,
+  which sees raw narrations. It was also absent from the trace preview, so a glance at the list view proves little.
+- **A redaction hook can fail open.** MLflow 3.18 logs a span processor's exception and exports the span
+  unchanged. The processor must catch its own errors and withhold the content.
+- **Inputs and outputs aren't the only copies.** A full ingest recorded 1,536 `new_token` events: model output
+  in fragments, which redacting outputs missed and a substring scan would not find. Events are now dropped and
+  error descriptions cleared (via a private field, guarded by tests).
+- **A green test can be too weak.** The fake chain never streamed, so it passed with the hole open. The new
+  streaming and error tests were confirmed to fail without the fix.
+- After the fix: full ingest, 12 traces, 0 events, none of 336 raw narrations/counterparty names (6+ characters)
+  found. Token usage is still recorded.
+
 ## Privacy
 
 - **A privacy rule depended on model accuracy.** Health merchants were tokenized only if categorized `Health`.
@@ -53,5 +68,6 @@ All data is synthetic. Numbers are from single runs on an RTX 3070 (8 GB) unless
 
 - [ ] Integration test: a categorizer that always says `Shopping`, temporary DBs, health names absent from `v_txn_safe`.
 - [ ] Fix the `db/store.py` docstring: it says `hisaab.db` can be shared without the PII mapping, but it holds raw columns.
-- [ ] Check whether MLflow traces capture raw questions and rehydrated answers (`observability.py` says they can't).
+- [ ] Phase 3: verify traces of `ask` (raw question into `mask_input`, rehydrated answer out of `finalize`). With the
+      default redactor all content is withheld; decide what to show. Then fix the "masked view" claim in `ARCHITECTURE.md`.
 - [ ] `ARCHITECTURE.md` calls the four layers independent; the tool-wrapper and graph-node layers share one gateway.

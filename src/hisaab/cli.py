@@ -46,12 +46,18 @@ def ingest(
     oracle: bool = typer.Option(
         False, help="Use ground-truth labels instead of the LLM (isolates tool/agent testing)."
     ),
+    trace: bool = typer.Option(True, help="Send redacted LLM traces to MLflow."),
 ) -> None:
     from hisaab.ingest.categorize import OllamaCategorizer, OracleCategorizer, RuleCategorizer
     from hisaab.ingest.pipeline import ingest_folder
 
     s, conn, vault = _open()
     init_db(conn)
+    if trace and not oracle:  # the oracle makes no LLM calls, so there is nothing to trace
+        from hisaab.observability import setup_tracing
+
+        # inputs are raw narrations (withheld); outputs are only ids, labels and confidence
+        setup_tracing(s, keep_outputs=True)
     fallback = OracleCategorizer() if oracle else OllamaCategorizer(s.local_model, s.ollama_base_url)
     reports = ingest_folder(conn, vault, folder, RuleCategorizer(conn, fallback=fallback))
     t = Table("file", "status", "txns", "needs review")
