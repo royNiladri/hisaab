@@ -3,9 +3,10 @@
 Two database files, on purpose:
   data/hisaab.db  - transactions, categories, rules, budgets (the "system of record")
   data/vault.db   - token <-> raw PII mapping (see privacy/vault.py)
-Splitting them means you can back up / share / inspect hisaab.db without
-carrying the reversible PII mapping along. Next step for real use: SQLCipher
-(encrypted SQLite) for vault.db.
+Splitting them keeps the token mapping apart from the ledger. It does NOT make
+hisaab.db safe to share: transactions keeps raw narrations and names in *_raw
+columns. Treat both files as private. Next step for real use: SQLCipher
+(encrypted SQLite) for both.
 """
 
 from __future__ import annotations
@@ -54,7 +55,8 @@ SEED_RULES: list[tuple[str, str, str]] = [
 
 
 def connect(path: str | Path) -> sqlite3.Connection:
-    conn = sqlite3.connect(str(path))
+    # LangGraph's ToolNode runs tools on worker threads; agent/tools.py serializes access
+    conn = sqlite3.connect(str(path), check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn

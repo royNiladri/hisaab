@@ -37,7 +37,8 @@ class Vault:
         if len(key) < 16:
             raise ValueError("Vault key must be >= 16 bytes")
         self._key = key
-        self._db = sqlite3.connect(str(path))
+        # used from ToolNode worker threads; agent/tools.py serializes access
+        self._db = sqlite3.connect(str(path), check_same_thread=False)
         self._db.execute(
             """CREATE TABLE IF NOT EXISTS vault (
                    token        TEXT PRIMARY KEY,

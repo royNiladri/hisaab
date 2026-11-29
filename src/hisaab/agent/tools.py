@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 from typing import Literal
 
 from langchain_core.tools import tool
@@ -25,9 +26,18 @@ from hisaab.tools.loan_calc import prepayment_impact
 
 
 def make_tools(conn: sqlite3.Connection, gateway: PrivacyGateway, retriever=None) -> list:
+    # ToolNode runs parallel tool calls on separate threads, and they share two SQLite
+    # connections (ledger + vault). One lock covers both. Never hold it across interrupt().
+    lock = threading.RLock()
+
     def safe(result: dict) -> str:
-        masked, _ = gateway.mask_obj(result)
+        with lock:  # masking reads and writes the vault
+            masked, _ = gateway.mask_obj(result)
         return json.dumps(masked, ensure_ascii=False)
+
+    def locked(fn, *args, **kwargs):
+        with lock:
+            return fn(*args, **kwargs)
 
     @tool
     def spend_summary(
@@ -43,8 +53,16 @@ def make_tools(conn: sqlite3.Connection, gateway: PrivacyGateway, retriever=None
         Months are 'YYYY-MM', inclusive. counterparty is a pseudonym token like PERSON_3fa91c
         or a merchant name. Use list_categories for valid category/subcategory names."""
         return safe(
-            finance.spend_summary(
-                conn, group_by, start_month, end_month, category, subcategory, counterparty, direction
+            locked(
+                finance.spend_summary,
+                conn,
+                group_by,
+                start_month,
+                end_month,
+                category,
+                subcategory,
+                counterparty,
+                direction,
             )
         )
 
@@ -61,7 +79,8 @@ def make_tools(conn: sqlite3.Connection, gateway: PrivacyGateway, retriever=None
     ) -> str:
         """List individual transactions (newest first) matching filters. Max 100 rows."""
         return safe(
-            finance.find_transactions(
+            locked(
+                finance.find_transactions,
                 conn,
                 start_month,
                 end_month,
@@ -118,11 +137,18 @@ def make_tools(conn: sqlite3.Connection, gateway: PrivacyGateway, retriever=None
         )
         if not decision or not decision.get("approved"):
             return json.dumps({"status": "rejected_by_user"})
-        return json.dumps(
-            finance.create_budget_rule(
-                conn, category, subcategory, monthly_cap_inr, approved_by=decision.get("by", "user")
-            )
+        saved = locked(
+            finance.create_budget_rule,
+            conn,
+            category,
+            subcategory,
+            monthly_cap_inr,
+            approved_by=decision.get("by", "user"),
         )
+        # say it outright: the docstring mentions approval, so without this both models
+        # told the user the saved rule was still pending
+        note = "Already approved by the user and saved. Nothing monitors or enforces the cap yet."
+        return json.dumps({"status": "saved", "note": note, **saved})
 
     return [
         spend_summary,

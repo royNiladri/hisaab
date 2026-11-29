@@ -33,7 +33,23 @@ def cloud_model(s: Settings) -> BaseChatModel:
 def local_model(s: Settings) -> BaseChatModel:
     from langchain_ollama import ChatOllama
 
-    return ChatOllama(model=s.local_model, base_url=s.ollama_base_url, temperature=0)
+    # reasoning=True keeps thinking in additional_kwargs, apart from the answer. Left unset,
+    # qwen3.5 returned empty final answers; with False it picked wrong tool args or skipped
+    # tools. (The categorizer uses False: it has a JSON schema and no tools.)
+    return ChatOllama(
+        model=s.local_model, base_url=s.ollama_base_url, temperature=0, reasoning=True, num_ctx=8192
+    )
+
+
+def _for_local(messages: Sequence[BaseMessage]) -> list[BaseMessage]:
+    """Claude replies carry provider-specific content blocks (thinking, tool_use) that
+    ChatOllama rejects. Without this, the fail-closed fallback crashes mid-conversation."""
+    return [
+        AIMessage(content=str(m.text), tool_calls=m.tool_calls, id=m.id)
+        if isinstance(m, AIMessage) and not isinstance(m.content, str)
+        else m
+        for m in messages
+    ]
 
 
 def _content_text(content: Any) -> str:
@@ -87,11 +103,11 @@ def invoke_guarded(
     """Returns (response, route) where route is cloud | local | local_fallback."""
     if settings.privacy_mode == "local_only":
         _annotate_span(route="local")
-        return local_model(settings).bind_tools(tools).invoke(list(messages)), "local"
+        return local_model(settings).bind_tools(tools).invoke(_for_local(messages)), "local"
     try:
         guard.assert_clean(outbound_payload(messages))
     except PrivacyViolation as v:
         _annotate_span(route="local_fallback", findings=json.dumps([f.kind for f in v.findings]))
-        return local_model(settings).bind_tools(tools).invoke(list(messages)), "local_fallback"
+        return local_model(settings).bind_tools(tools).invoke(_for_local(messages)), "local_fallback"
     _annotate_span(route="cloud")
     return cloud_model(settings).bind_tools(tools).invoke(list(messages)), "cloud"

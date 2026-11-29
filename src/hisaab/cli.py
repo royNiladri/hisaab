@@ -12,6 +12,7 @@ hisaab eval           run the golden set + leak check, log to MLflow (phase 6)
 from __future__ import annotations
 
 import json
+import sys
 
 import typer
 from rich.console import Console
@@ -20,6 +21,11 @@ from rich.table import Table
 from hisaab.config import get_settings
 from hisaab.db.store import connect, init_db
 from hisaab.privacy.vault import Vault
+
+# Windows pipes default to cp1252, which cannot print the rupee sign
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8")
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 con = Console()
@@ -130,16 +136,49 @@ def index_docs(folder: str = "data/docs") -> None:
     con.print(f"[green]Indexed {n} masked chunks[/]")
 
 
+def _canaries(path: str = "data/ground_truth/facts.json") -> list[str]:
+    """Planted PII from the synthetic generator: extra tripwires for the egress guard.
+    Real data has none, so the privacy layer must not depend on them."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return json.load(fh).get("canaries", [])
+    except FileNotFoundError:
+        return []
+
+
 @app.command()
-def ask(question: str, thread: str = "cli") -> None:
-    """Phase 3. Uncomment once agent/graph.py is implemented."""
-    raise typer.Exit(
-        con.print(
-            "[yellow]Implement agent/graph.py first (phase 3).[/] "
-            "See docs/solutions/graph_reference.md for the run loop."
-        )
-        or 1
-    )
+def ask(
+    question: str,
+    thread: str = "cli",
+    trace: bool = typer.Option(True, help="Send traces to MLflow (all content withheld)."),
+) -> None:
+    """Ask the agent. Writes pause for your approval."""
+    from langchain_core.messages import HumanMessage
+    from langgraph.types import Command
+
+    from hisaab.agent.graph import build_graph
+    from hisaab.privacy.egress import EgressGuard
+    from hisaab.privacy.gateway import PrivacyGateway
+
+    s, conn, vault = _open()
+    if trace:
+        from hisaab.observability import setup_tracing
+
+        # default redactor: the graph sees the raw question and the rehydrated answer
+        setup_tracing(s)
+    graph = build_graph(conn, PrivacyGateway(vault), EgressGuard(vault, _canaries()), s)
+
+    cfg = {"configurable": {"thread_id": thread}, "recursion_limit": 12}
+    state = graph.invoke({"messages": [HumanMessage(question)]}, cfg)
+    while "__interrupt__" in state:
+        pending = state["__interrupt__"][0].value
+        approved = typer.confirm(f"Approve {pending}?", default=False)
+        state = graph.invoke(Command(resume={"approved": approved, "by": "cli"}), cfg)
+
+    # markup=False: model text may contain [brackets], which rich would treat as styling
+    con.print(state["answer"], markup=False)
+    kinds = sorted({k for e in state.get("privacy_events", []) for k in e if k not in ("node", "tool")})
+    con.print(f"route: {' -> '.join(state.get('route', []))} | masked: {kinds or 'nothing'}", style="dim")
 
 
 @app.command()

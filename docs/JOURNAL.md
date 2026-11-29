@@ -48,6 +48,45 @@ All data is synthetic. Numbers are from single runs on an RTX 3070 (8 GB) unless
 - After the fix: full ingest, 12 traces, 0 events, none of 336 raw narrations/counterparty names (6+ characters)
   found. Token usage is still recorded.
 
+## Phase 3: agent graph
+
+Graph wiring (`make_agent_node`, router, `build_graph`) written by hand: about 16 minutes, three small errors
+(`tool_call` vs `tool_calls`, `add_conditional_edge` vs `..._edges`, a placeholder path map). All tests were
+green with the graph broken, because nothing called `build_graph` yet.
+
+Single runs of the 5 SQL golden questions plus the approval case:
+
+| Mode | LLM-categorized data | Correct labels | Median time per question |
+|---|---|---|---|
+| hybrid (Claude Haiku 5.5) | 4/5 SQL, approval ok | 5/5 SQL, approval ok | ~4 s |
+| local_only (Qwen 3.5 9B) | 4/5 SQL, approval ok | 5/5 SQL, approval ok | ~18 s |
+
+- **Separate the layers when measuring.** The one miss in both modes was grocery spend (93,157 vs 98,718): the
+  categorizer, not the agent. Running on oracle labels showed this.
+- **93.5% categorization isn't 93.5% right answers.** A few mislabelled rows made a headline total wrong, and the
+  agent stated it with full confidence.
+- **ToolNode runs tools on worker threads.** SQLite connections refused that. Fixed with `check_same_thread=False`
+  plus one lock.
+- **Fake models hid three bugs that live models showed:**
+  1. Claude replies can be block lists; `str(content)` showed the user raw blocks. The golden check still
+     **passed**, because the right number was somewhere in the dump.
+  2. Qwen with `reasoning` unset returned empty final answers. With `False` it passed the wrong `direction`
+     once and invented a rent total without calling a tool once. `True` fixed both in the rerun.
+  3. The fallback to local **crashed** if Claude had already returned thinking blocks.
+- **Tool results are prompts too.** The budget tool's result didn't say the rule was saved, so both models told
+  the user it still needed approval; the local one also promised tracking that doesn't exist.
+- **Check that the leak test can fail.** With `mask_input` and the guard both disabled, it caught three planted
+  values. With only `mask_input` disabled, the guard rerouted to local (the test fails on the route).
+
+### Questions to review later (skipped during the build)
+
+1. Why prepend the system prompt on every model call instead of storing it in state?
+   - My answer:
+2. Why does `interrupt()` need a checkpointer, and why must database writes come after it?
+   - My answer:
+
+Reference answers: `docs/solutions/graph_reference.md`.
+
 ## Privacy
 
 - **A privacy rule depended on model accuracy.** Health merchants were tokenized only if categorized `Health`.

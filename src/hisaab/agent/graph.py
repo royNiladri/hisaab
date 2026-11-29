@@ -26,10 +26,14 @@ import operator
 from datetime import date
 from typing import Annotated
 
-from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
-from langgraph.graph import MessagesState
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph import END, START, MessagesState, StateGraph
+from langgraph.prebuilt import ToolNode
 
+from hisaab.agent.llm import invoke_guarded
 from hisaab.agent.prompts import SYSTEM_PROMPT
+from hisaab.agent.tools import make_tools
 from hisaab.privacy.gateway import PrivacyGateway
 
 
@@ -41,6 +45,9 @@ class AgentState(MessagesState):
     answer: str | None
     route: Annotated[list[str], operator.add]  # cloud | local | local_fallback per agent step
     privacy_events: Annotated[list[dict], operator.add]
+
+
+NO_ANSWER = "I couldn't produce an answer for that. Please try rephrasing the question."
 
 
 def make_privacy_nodes(gateway: PrivacyGateway):
@@ -73,9 +80,9 @@ def make_privacy_nodes(gateway: PrivacyGateway):
 
     def finalize(state: AgentState) -> dict:
         """Rehydrate tokens -> real values. Local only, final answer only."""
-        last = state["messages"][-1]
-        text = last.content if isinstance(last.content, str) else str(last.content)
-        return {"answer": gateway.rehydrate(text)}
+        # .text keeps only text blocks: str(content) would dump thinking blocks on the user
+        text = str(state["messages"][-1].text).strip()
+        return {"answer": gateway.rehydrate(text) if text else NO_ANSWER}
 
     return mask_input, mask_tool_output, finalize
 
@@ -99,7 +106,25 @@ def make_agent_node(tools: list, settings, guard):
     Note: the system prompt is prepended per call, not stored in state. Why is that useful?
     (Hint: prompt versioning, and what goes into the checkpoint.)
     """
-    raise NotImplementedError
+
+    def agent(state: AgentState) -> dict:
+        messages = [system_message()] + state["messages"]
+        response, route = invoke_guarded(messages, tools, settings, guard)
+        return {"messages": [response], "route": [route]}
+
+    return agent
+
+
+def router(state: AgentState) -> str:
+    """Return the next node name: "tools" or "finalize".
+
+    If the last message is an AIMessage that contains a tool call, go to "tools".
+    Otherwise go to "finalize". (The model can ask for tools multiple times.)
+    """
+    last = state["messages"][-1]
+    if isinstance(last, AIMessage) and last.tool_calls:
+        return "tools"
+    return "finalize"
 
 
 def build_graph(conn, gateway: PrivacyGateway, guard, settings, retriever=None, checkpointer=None):
@@ -114,4 +139,24 @@ def build_graph(conn, gateway: PrivacyGateway, guard, settings, retriever=None, 
     6. return g.compile(checkpointer=checkpointer or InMemorySaver())
        A checkpointer is REQUIRED for interrupt() (human approval) to work. Why?
     """
-    raise NotImplementedError
+    tools = make_tools(conn, gateway, retriever)
+    g = StateGraph(AgentState)
+
+    mask_input, mask_tool_output, finalize = make_privacy_nodes(gateway)
+    agent_node = make_agent_node(tools, settings, guard)
+
+    g.add_node("mask_input", mask_input)
+    g.add_node("agent", agent_node)
+    g.add_node("tools", ToolNode(tools))
+    g.add_node("mask_tool_output", mask_tool_output)
+    g.add_node("finalize", finalize)
+
+    g.add_edge(START, "mask_input")
+    g.add_edge("mask_input", "agent")
+    g.add_edge("tools", "mask_tool_output")
+    g.add_edge("mask_tool_output", "agent")
+    g.add_edge("finalize", END)
+
+    g.add_conditional_edges("agent", router, {"tools": "tools", "finalize": "finalize"})
+
+    return g.compile(checkpointer=checkpointer or InMemorySaver())
