@@ -5,11 +5,9 @@
 ## Cloud model: Claude Haiku 5.5 (`claude-haiku-5-5`)
 - Cheapest tier is fine: masked context is small and tools do the heavy lifting.
 - Haiku 5.5 (Oct 2026) is listed at $0.10 / $0.50 per million input/output tokens for prompts
-  under 100k tokens. A typical question here is ~3 calls × ~3k tokens, so roughly $0.002.
-  The whole eval set costs a few cents.
-- GPT-5 nano is similar in price ($0.05 / $0.40) and is the fallback via `HISAAB_CLOUD_PROVIDER=openai`.
-  Haiku was picked for multi-step tool use and one fewer SDK. Both need prepaid API credit;
-  a Claude Pro subscription does **not** include API access.
+  under 100k tokens. In the eval run of 29 Nov 2026 the estimate was about $0.001 per question.
+- `HISAAB_CLOUD_PROVIDER=openai` is wired as an alternative but hasn't been tested.
+  Haiku was picked for multi-step tool use.
 
 - Haiku 5.5 specifics: sampling params (temperature/top_p/top_k) are removed, so we don't send
   them; assistant prefill returns 400; tool string params can keep trailing newlines (tools strip).
@@ -33,5 +31,4 @@
 ## Observability: MLflow (self-hosted, Docker)
 - One-line LangGraph autolog; traces, eval runs and metrics in one tool; a single container with SQLite backend.
 - **Rejected:** Langfuse self-hosted (needs Postgres + ClickHouse + Redis + object storage: too
-  heavy for a 4-hour build); LangSmith (hosted SaaS, so traces leave the machine, which conflicts with ADR-0001).
-- Relevant beyond this project: MLflow is the tracing/eval layer on Databricks.
+  heavy for a single-user project); LangSmith (hosted SaaS, so traces leave the machine, which conflicts with ADR-0001).

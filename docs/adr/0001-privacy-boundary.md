@@ -28,4 +28,4 @@ and document in the threat model.
 ## Consequences
 - The model sees `PERSON_3fa91c`, so the system prompt has to explain tokens.
 - First-name-only mentions are a known gap (needs an alias table).
-- Every new tool must mask its own output; code review checks for it.
+- Every new tool must mask its own output; the graph's second masking node is a backstop.

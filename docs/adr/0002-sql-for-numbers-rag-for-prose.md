@@ -20,4 +20,4 @@ Questions like "how much did we spend on groceries since May" need exact sums ov
 ## Consequences
 - We need a parser per bank format (adapter pattern). CSV export is preferred when a bank offers it.
 - Hybrid questions ("how much of our diagnostics spend can we claim?") need both tools.
-  That's a good showcase for the ReAct loop.
+  The ReAct loop combines them.

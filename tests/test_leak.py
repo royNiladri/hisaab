@@ -1,11 +1,11 @@
-"""THE test for the blog post: no canary value ever reaches the cloud model.
+"""The end-to-end privacy test: no canary value reaches the cloud model.
 
 Runs the real graph with a FAKE cloud model that records everything it is sent.
 No API key or Ollama needed, so it runs in CI. It checks the end-to-end property
 instead of trusting any single privacy layer.
 
 Scope: names already in the vault, plus pattern-shaped identifiers. A name nobody has
-seen before is NOT covered (needs NER, phase 4); see test_unknown_name_needs_ner.
+seen before is NOT covered (needs NER); see test_unknown_name_needs_ner.
 """
 
 import json

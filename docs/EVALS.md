@@ -83,5 +83,5 @@ real data. In `local_only`, nothing is cleared for the cloud, so there is nothin
 
 ## Not built
 
-An LLM judge for correctness, grounding and citations is a backlog item for after the UI
-(see [JOURNAL.md](JOURNAL.md#backlog-after-the-ui)).
+An LLM judge for correctness, grounding and citations isn't built
+(see [FINDINGS.md](FINDINGS.md#next-an-llm-judge-with-sampling)).

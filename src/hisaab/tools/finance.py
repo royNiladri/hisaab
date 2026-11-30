@@ -3,7 +3,7 @@
 Kept framework-free on purpose. agent/tools.py wraps them as LangChain tools,
 which keeps them unit-testable without an LLM in the loop.
 
-Design choices worth defending in an interview:
+Design choices:
   * Structured parameters, not text-to-SQL. The model picks filters and a group_by
     from an allowlist, and we build parameterized SQL. No injection, no surprise
     full-table scans, and the tool contract is what you evaluate.

@@ -2,8 +2,7 @@
 
 API keys (ANTHROPIC_API_KEY / OPENAI_API_KEY) are read by the provider SDKs from
 os.environ. We load .env into the process here, so you never `export` the key
-in your shell. (An exported ANTHROPIC_API_KEY would also make Claude Code bill
-the API instead of using your Pro plan.)
+in your shell, where other tools on the machine could pick it up.
 """
 
 from __future__ import annotations

@@ -13,7 +13,7 @@
       ▼
     INSERT (one transaction)  all-or-nothing per statement
 
-Answer to "do we query the raw PDFs every time?": no. Statements are parsed ONCE
+Raw PDFs are not queried per question. Statements are parsed ONCE
 into SQL. Numbers come from SQL (exact, cheap, testable). RAG is only for prose
 documents (loan letter, policy, rent agreement) where the question is
 "what does it say?" and not "how much?". See docs/adr/0002.

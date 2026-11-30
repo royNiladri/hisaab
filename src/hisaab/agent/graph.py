@@ -15,9 +15,8 @@ calling a tool, and reading the observation, until it can answer. In LangGraph
 that loop is just a cycle in a graph: agent -> tools -> agent, exited by a
 conditional edge when the model stops asking for tools.
 
-YOUR JOB (phase 3, ~40 lines): implement `agent_node` and `build_graph`.
-The privacy nodes are done; they're tested in tests/test_privacy.py.
-Stuck for more than 20 minutes? Look at docs/solutions/graph_reference.md.
+The loop is wired by hand rather than taken from a prebuilt agent, so that each privacy
+boundary is a visible node that can be tested.
 """
 
 from __future__ import annotations
@@ -91,20 +90,11 @@ def system_message(coverage: str = "May 2026 to Oct 2026") -> SystemMessage:
     return SystemMessage(content=SYSTEM_PROMPT.format(today=date.today().isoformat(), coverage=coverage))
 
 
-# --------------------------------------------------------------------------- #
-# TODO(phase-3): you write these                                               #
-# --------------------------------------------------------------------------- #
-
-
 def make_agent_node(tools: list, settings, guard):
-    """Return a node function `agent(state) -> dict`.
+    """Return the node `agent(state) -> dict`: one guarded model call.
 
-    Steps:
-      1. messages = [system_message()] + state["messages"]
-      2. response, route = invoke_guarded(messages, tools, settings, guard)   (agent/llm.py)
-      3. return {"messages": [response], "route": [route]}
-    Note: the system prompt is prepended per call, not stored in state. Why is that useful?
-    (Hint: prompt versioning, and what goes into the checkpoint.)
+    The system prompt is prepended on each call rather than stored in state, so the checkpoint
+    holds only the conversation and the prompt can change without migrating saved threads.
     """
 
     def agent(state: AgentState) -> dict:
@@ -116,11 +106,7 @@ def make_agent_node(tools: list, settings, guard):
 
 
 def router(state: AgentState) -> str:
-    """Return the next node name: "tools" or "finalize".
-
-    If the last message is an AIMessage that contains a tool call, go to "tools".
-    Otherwise go to "finalize". (The model can ask for tools multiple times.)
-    """
+    """Next node: "tools" while the model is asking for tools, otherwise "finalize"."""
     last = state["messages"][-1]
     if isinstance(last, AIMessage) and last.tool_calls:
         return "tools"
@@ -128,16 +114,10 @@ def router(state: AgentState) -> str:
 
 
 def build_graph(conn, gateway: PrivacyGateway, guard, settings, retriever=None, checkpointer=None):
-    """Wire the graph. Steps:
-    1. tools = make_tools(conn, gateway, retriever)                 (agent/tools.py)
-    2. g = StateGraph(AgentState)
-    3. add nodes: mask_input, agent, tools (langgraph.prebuilt.ToolNode(tools)),
-       mask_tool_output, finalize
-    4. edges: START->mask_input->agent; tools->mask_tool_output->agent; finalize->END
-    5. conditional edge from agent: tool_calls on last AIMessage? -> "tools" else "finalize"
-       (write the router yourself rather than importing tools_condition. It's 3 lines.)
-    6. return g.compile(checkpointer=checkpointer or InMemorySaver())
-       A checkpointer is REQUIRED for interrupt() (human approval) to work. Why?
+    """Wire and compile the graph.
+
+    A checkpointer is required: interrupt() (human approval) saves the paused run under a
+    thread_id and resumes it later. The interrupted node re-runs from its start.
     """
     tools = make_tools(conn, gateway, retriever)
     g = StateGraph(AgentState)

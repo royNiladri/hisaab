@@ -4,10 +4,10 @@ hisaab init           create DBs + taxonomy + seed rules
 hisaab ingest         parse + categorize + store all statements (local only)
 hisaab score          categorizer accuracy vs ground truth, logged to MLflow
 hisaab review         list transactions needing review; teach a rule
-hisaab index-docs     build the masked RAG index (phase 4)
-hisaab ask "..."      run the agent (phase 3), with human approval for writes
-hisaab eval           run the golden set + leak check, log to MLflow (phase 5)
-hisaab ui             local web chat (phase 6; needs the `ui` extra)
+hisaab index-docs     build the masked RAG index
+hisaab ask "..."      run the agent, with human approval for writes
+hisaab eval           run the golden set + leak check, log to MLflow
+hisaab ui             local web chat (needs the `ui` extra)
 """
 
 from __future__ import annotations
@@ -125,7 +125,9 @@ def teach(counterparty_token: str, category: str, subcategory: str) -> None:
 
     _, conn, _ = _open()
     add_user_rule(conn, counterparty_token, category, subcategory)
-    con.print("[green]Rule added.[/] It applies to future ingests (re-categorize is a stretch goal).")
+    con.print(
+        "[green]Rule added.[/] It applies to future ingests (re-categorizing existing rows isn't built)."
+    )
 
 
 @app.command("index-docs")

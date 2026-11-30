@@ -3,6 +3,8 @@ name = "hisaab"
 version = "0.1.0"
 description = "BETA, not for real data. Privacy-focused household finance agent: LangGraph ReAct + RAG + local PII masking + MLflow tracing"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11,<3.14"
 dependencies = [
     # Floors = versions checked on 2026-11-28; caps stop a surprise major from breaking the build.

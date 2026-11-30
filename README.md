@@ -46,7 +46,7 @@ Question -> mask_input -> agent (Claude Haiku) --tool call--> tools -> mask_tool
                   rehydrate locally -> Answer
 ```
 
-Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · decisions: [docs/adr](docs/adr)
+Details: [architecture](docs/ARCHITECTURE.md) · [decision records](docs/adr) · [findings and known gaps](docs/FINDINGS.md) · [reading eval results](docs/EVALS.md)
 
 ## Results
 `hisaab eval` on 29 Nov 2026: 12 questions on synthetic data, on an RTX 3070 (8 GB). The two rows come from
@@ -121,9 +121,12 @@ src/hisaab/rag/                     section chunker, masked index, retriever
 src/hisaab/agent/                   graph, tool wrappers, guarded model calls, prompts
 src/hisaab/ui/                      web chat: session logic (tested) + Gradio screen
 eval/                               golden set, scorers, eval runner
-docs/                               architecture, ADRs, learning map, blog outline
+docs/                               architecture, decision records, findings, eval guide
 ```
 
 ## Limits (on purpose)
 Exact amounts are sent to the model (ADR-0001). For the unintended gaps, see the warning at the top.
 The vault is plain SQLite (use SQLCipher for real data). There's one bank-format adapter.
+
+## License
+[MIT](LICENSE). Provided as is, without warranty. It is not safe for real financial data.

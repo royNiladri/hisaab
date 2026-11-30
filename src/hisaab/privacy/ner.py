@@ -11,7 +11,7 @@ question and document. So results are filtered hard:
   * at least two words, none of them a contract role word
 The cost: single-word names are missed. Addresses are not looked for at all.
 
-Road not taken: Microsoft Presidio + spaCy (heavier install, no LLM).
+Alternative not used: Microsoft Presidio + spaCy (heavier install, no LLM).
 """
 
 from __future__ import annotations

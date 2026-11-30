@@ -11,7 +11,7 @@ who the family is, who they pay, or their account numbers**, and prove it with a
 
 ## Trust zones
 
-Plain-text version (renders anywhere, reusable in the blog):
+Plain-text version (renders anywhere):
 
 ```text
   LOCAL MACHINE (trusted)                                   |  CLOUD (goal: no identity)
@@ -119,9 +119,11 @@ only for open-ended questions where the sequence of tool calls isn't known in ad
 
 - **In scope:** accidental disclosure of identity/account data to the model provider, to traces, or to logs.
 - **Prompt injection:** a narration or document could contain instructions ("ignore previous...").
-  Mitigations: read-only tools except one write behind human approval; no tool can send data
-  anywhere (no web/email/HTTP tools). That removes the exfiltration leg of Simon Willison's
-  "lethal trifecta" (private data + untrusted content + a way to send data out).
+  Mitigations: read-only tools except one write behind human approval, and no web, email or HTTP
+  tools. This targets the third leg of Simon Willison's "lethal trifecta" (private data + untrusted
+  content + a way to send data out). Tools aren't the only way out: a browser drawing the answer can
+  fetch a URL, so the web chat strips images, raw HTML and hidden link targets
+  (`ui/session.py::safe_markdown`). Any new place that renders model output needs the same care.
 - **Out of scope (documented, not solved):** a malicious local machine; amounts as a
   fingerprint (a determined provider could correlate exact amounts); encrypted vault (use SQLCipher).
 - **Known gaps (reach the cloud today):** in a typed question, a first name alone, a reversed

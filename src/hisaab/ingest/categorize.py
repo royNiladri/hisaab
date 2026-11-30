@@ -110,9 +110,7 @@ class OracleCategorizer:
         return [CatResult(i.key, *self.by_narration[i.narration], "rule", 1.0) for i in items]
 
 
-# --------------------------------------------------------------------------- #
-# PHASE 1 TODO: local LLM categorizer                                          #
-# --------------------------------------------------------------------------- #
+# ---- local LLM categorizer ------------------------------------------------- #
 CATEGORIZE_PROMPT = """You categorize Indian bank transactions for a household budget.
 Pick exactly one (category, subcategory) pair from this taxonomy:
 {taxonomy}

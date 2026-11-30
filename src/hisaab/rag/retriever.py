@@ -4,7 +4,7 @@ The RETRIEVER span makes RAG debuggable: was the answer wrong because retrieval
 missed, or because generation ignored what it got? (Span content is currently
 withheld by the trace redactor; timing and structure remain.)
 
-Not built (cut for time): hybrid BM25 + vector search with reciprocal rank fusion.
+Not built: hybrid BM25 + vector search with reciprocal rank fusion.
 """
 
 from __future__ import annotations

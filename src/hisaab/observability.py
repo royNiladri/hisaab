@@ -3,7 +3,7 @@
 What you get in the MLflow UI (http://localhost:5000 -> Experiments -> hisaab -> Traces):
   * a span per chain step and LLM call, with token usage and latency
   * our custom attributes: privacy.route (cloud | local | local_fallback), privacy.findings
-  * (phase 3) one trace per `ask`, with a span per graph node and tool call
+  * one trace per `ask`, with a span per graph node and tool call
 
 Traces are another place data can leak. Autolog records the INPUTS and OUTPUTS of every
 span, whatever they hold: the categorizer's inputs are raw narrations. So every span goes
@@ -19,7 +19,7 @@ add exception events plus a status description. Events are always dropped and er
 descriptions cleared. There is no public API to remove events, so this uses a private
 field; tests/test_trace_redaction.py fails if an MLflow upgrade breaks it.
 
-Phase 3 must not reuse keep_outputs=True blindly: the graph's final output holds the
+Don't reuse keep_outputs=True for the agent: the graph's final output holds the
 rehydrated answer.
 """
 
